@@ -7,6 +7,7 @@ require_once __DIR__ . '/../includes/einrichtung.php';
 require_once __DIR__ . '/../includes/api_admin.php';
 require_once __DIR__ . '/../includes/os_geraet.php';
 require_once __DIR__ . '/../includes/api_metadaten.php';
+require_once __DIR__ . '/../includes/editionen_verschieben.php';
 require_once __DIR__ . '/../includes/metadatenjob.php';
 require_once __DIR__ . '/../includes/automatik.php';
 require_once __DIR__ . '/../includes/klang.php';
@@ -997,6 +998,26 @@ $routen = [
         return api_admin_edition((int) $p['id']);
     }],
     ['PUT', '/admin/editionen/{id}', fn($p) => api_admin_edition_speichern(api_user(true), (int) $p['id'])],
+    ['GET', '/admin/editionen/{id}/verschieben', function ($p) {
+        api_user(true);
+        return api_admin_ev_start((int) $p['id']);
+    }],
+    ['POST', '/admin/editionen/{id}/verschieben', function ($p) {
+        api_user(true);
+        return api_admin_ev_verschieben((int) $p['id']);
+    }],
+    ['GET', '/admin/tracks/{id}/verschieben', function ($p) {
+        api_user(true);
+        $e = (int) db_wert('SELECT m.edition_id FROM tracks t JOIN datentraeger m ON m.id = t.datentraeger_id WHERE t.id = :t', ['t' => (int) $p['id']]);
+        if (!$e) {
+            throw new ApiFehler(t('Titel nicht gefunden.'), 404);
+        }
+        return api_admin_ev_start($e) + ['auswahl' => [(int) $p['id']]];
+    }],
+    ['GET', '/admin/editionen-suche', function () {
+        api_user(true);
+        return api_admin_ev_suche();
+    }],
     ['POST', '/admin/editionen/{id}/loeschen', fn($p) => api_admin_edition_loeschen(api_user(true), (int) $p['id'])],
     ['PUT', '/admin/editionen/{id}/tracks', fn($p) => api_admin_edition_tracks_speichern(api_user(true), (int) $p['id'])],
     ['GET', '/admin/tracks/{id}', function ($p) {

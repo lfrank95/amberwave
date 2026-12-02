@@ -400,6 +400,7 @@ function scan_ordner_aufbauen(int $lauf, string $wurzel, string $basis, array $d
         if ($e['edition_id']) {
             $gueltige_editionen[] = $e['edition_id'];
         }
+        array_push($gueltige_editionen, ...($e['fest'] ?? []));
         $r['alben_neu'] += $e['album_neu'] ? 1 : 0;
     }
 
@@ -543,8 +544,37 @@ function edition_loeschen(int $editionId): void
 }
 
 /** Eine Albumgruppe (= eine Edition) anlegen bzw. aktualisieren. */
+/**
+ * Dateien, die von Hand in eine andere Edition gelegt wurden (Editionen zusammenlegen), aus der Gruppe nehmen:
+ * Sie bleiben bei ihrem Titel. Gibt die Editionen zurück, in denen sie liegen (gelten im Ordner weiter als gültig).
+ */
+function scan_von_hand_abtrennen(array &$liste): array
+{
+    $ids = array_values(array_filter(array_map(static fn($e) => $e['track_id'] ? (int) $e['id'] : 0, $liste)));
+    if (!$ids) {
+        return [];
+    }
+    $fest = [];
+    foreach (array_chunk($ids, 1000) as $teil) {
+        [$in, $pp] = db_in($teil);
+        foreach (db_alle("SELECT d.id, m.edition_id FROM dateien d JOIN tracks t ON t.id = d.track_id JOIN datentraeger m ON m.id = t.datentraeger_id
+                WHERE d.id IN {$in} AND d.von_hand = 1", $pp) as $z) {
+            $fest[(int) $z['id']] = (int) $z['edition_id'];
+        }
+    }
+    if (!$fest) {
+        return [];
+    }
+    $liste = array_values(array_filter($liste, static fn($e) => !isset($fest[(int) $e['id']])));
+    return array_values(array_unique($fest));
+}
+
 function scan_gruppe_aufbauen(string $basis, string $basis_hash, string $gruppe_hash, array $liste, string $wurzel): array
 {
+    $fest = scan_von_hand_abtrennen($liste);
+    if (!$liste) {
+        return ['edition_id' => null, 'album_neu' => false, 'fest' => $fest];
+    }
     // Mehrheitswerte über alle Dateien der Gruppe
     $erst = $liste[0]['tags'];
     $mehrheit = static function (array $liste, string ...$felder): string {
@@ -622,7 +652,7 @@ function scan_gruppe_aufbauen(string $basis, string $basis_hash, string $gruppe_
         scan_cover_pruefen((int) $edition['id'], $basis, $liste, $wurzel);
         edition_kennzahlen((int) $edition['id']);
         album_anzeige_aktualisieren((int) $edition['album_id']);
-        return ['edition_id' => (int) $edition['id'], 'album_neu' => false];
+        return ['edition_id' => (int) $edition['id'], 'album_neu' => false, 'fest' => $fest];
     }
 
     // Album (Release Group) bestimmen
@@ -822,7 +852,7 @@ function scan_gruppe_aufbauen(string $basis, string $basis_hash, string $gruppe_
     album_suchtext_aktualisieren($album_id);
     db_tun('UPDATE alben SET hinzugefuegt_am = LEAST(hinzugefuegt_am, (SELECT MIN(d.gefunden_am) FROM dateien d JOIN tracks t ON t.id = d.track_id JOIN datentraeger m ON m.id = t.datentraeger_id WHERE m.edition_id = :e)) WHERE id = :a',
         ['e' => $edition_id, 'a' => $album_id]);
-    return ['edition_id' => $edition_id, 'album_neu' => $album_neu];
+    return ['edition_id' => $edition_id, 'album_neu' => $album_neu, 'fest' => $fest];
 }
 
 /** RELEASETYPE ("album", "album; live", "compilation") -> [Haupttyp, Zusatztypen] */

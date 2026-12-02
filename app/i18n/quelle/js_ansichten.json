@@ -620,5 +620,6 @@
  "nur ausgehend": "outgoing only",
  "nur ausgehend (z. B. CGNAT)": "outgoing only (e.g. CGNAT)",
  "offen – von außen erreichbar": "open – reachable from outside",
- "verbunden über {weg}": "connected via {weg}"
+ "verbunden über {weg}": "connected via {weg}",
+ "In andere Edition verschieben …": "Move to another edition …"
 }

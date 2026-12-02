@@ -20,7 +20,7 @@ const vwLazy = (name) => (...a) => import('./verwaltung.js').then((m) => m[name]
 const albumBearbeiten = vwLazy('albumBearbeiten'), kuenstlerBearbeiten = vwLazy('kuenstlerBearbeiten'), trackBearbeiten = vwLazy('trackBearbeiten');
 const titellisteBearbeiten = vwLazy('titellisteBearbeiten'), mitwirkendeBearbeiten = vwLazy('mitwirkendeBearbeiten'), editionBearbeiten = vwLazy('editionBearbeiten');
 const editionLoeschen = vwLazy('editionLoeschen'), editionMenue = vwLazy('editionMenue'), coverHochladen = vwLazy('coverHochladen');
-const albumAufraeumen = vwLazy('albumAufraeumen'), flacUmwandeln = vwLazy('flacUmwandeln');
+const albumAufraeumen = vwLazy('albumAufraeumen'), flacUmwandeln = vwLazy('flacUmwandeln'), editionenZusammenlegen = vwLazy('editionenZusammenlegen');
 
 const albumCache = new Map();
 /** Zwischenspeicher leeren (Bibliothek hat sich geändert) */
@@ -248,6 +248,7 @@ function trackMenue(app, anker, tk, l, i) {
     eintraege.push({ trenner: true });
     if (tk.verfuegbar === false) eintraege.push({ text: t('Aus anderem Album übernehmen …'), icon: 'album', aktion: () => titelUebernehmen(app, tk) });
     eintraege.push({ text: t('Titel bearbeiten …'), icon: 'bearbeiten', aktion: () => trackBearbeiten(app, tk.id, () => neuLaden(app)) });
+    eintraege.push({ text: t('In andere Edition verschieben …'), icon: 'tauschen', aktion: () => editionenZusammenlegen(app, { track_id: tk.id }, () => neuLaden(app)) });
   }
   menue(anker, eintraege);
 }

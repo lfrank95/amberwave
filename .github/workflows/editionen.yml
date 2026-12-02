@@ -1,0 +1,64 @@
+# Editionen zusammenlegen / Titel verschieben: Ergebnis muss neue Scans überstehen – mit echter MariaDB und ffmpeg.
+name: Editions
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'app/includes/editionen_verschieben.php'
+      - 'app/includes/scanner.php'
+      - 'app/migrations/**'
+      - 'tests/editionen_test.php'
+      - '.github/workflows/editionen.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  editionen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: '3306'
+      DB_NAME: amberwave
+      DB_USER: amberwave
+      DB_PASSWORD: amberwave-test
+      PFAD_CACHE: /tmp/aw/cache
+      PFAD_MUSIK: /tmp/aw/musik
+      PFAD_BACKUPS: /tmp/aw/backups
+      APP_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+      UPDATE_HINWEIS: '0'
+      MUSICBRAINZ_URL: http://127.0.0.1:9/ws/2
+      COVERART_URL: http://127.0.0.1:9/caa
+      DEEZER_URL: http://127.0.0.1:9/d
+      FANART_URL: http://127.0.0.1:9/f
+      LISTENBRAINZ_URL: http://127.0.0.1:9
+      ACOUSTID_URL: http://127.0.0.1:9/v2
+      LAUTHEIT_AKTIV: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262   # v4
+      - name: MariaDB
+        run: |
+          docker run -d --name db -p 3306:3306 \
+            -e MARIADB_ROOT_PASSWORD=root -e MARIADB_DATABASE=$DB_NAME -e MARIADB_USER=$DB_USER -e MARIADB_PASSWORD=$DB_PASSWORD \
+            mariadb:11.4 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+          for i in $(seq 60); do docker exec db healthcheck.sh --connect --innodb_initialized && break; sleep 2; done
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962   # v2
+        with:
+          php-version: '8.3'
+          extensions: pdo_mysql, zip, gd
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          mkdir -p $PFAD_CACHE/tmp $PFAD_MUSIK $PFAD_BACKUPS
+      - name: Schema
+        working-directory: app
+        run: php scripts/migrate.php > /dev/null
+      - name: Merge editions and rescan
+        run: php tests/editionen_test.php

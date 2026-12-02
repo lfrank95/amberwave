@@ -2522,6 +2522,7 @@ export function editionMenue(app, anker, e, nachher, vorher = () => {}) {
     { text: t('Cover aus den Dateien'), icon: 'verlauf', aktion: async () => { if (await versuche(() => api.post(`/admin/editionen/${e.id}/cover`, { quelle: 'datei' }), t('Cover neu gelesen'))) { vorher(); nachher(); } } },
     { text: t('Mit MusicBrainz abgleichen'), icon: 'suche', aktion: los(() => app.navigieren(`/verwaltung/abgleich/${e.id}`)) },
     { text: t('Verlustfreie Titel in FLAC umwandeln'), icon: 'download', aktion: los(() => flacUmwandeln(app, e.id, nachher)) },
+    { text: t('Mit anderer Edition zusammenlegen …'), icon: 'tauschen', aktion: los(() => editionenZusammenlegen(app, { edition_id: e.id }, nachher)) },
   ];
   if (e.album_id && !e.angezeigt) {
     eintraege.push({ text: t('Diese Edition anzeigen'), icon: 'alben', aktion: async () => { if (await versuche(() => api.put(`/admin/alben/${e.album_id}/edition`, { edition_id: e.id }), t('Wird jetzt angezeigt'))) { vorher(); nachher(); } } });
@@ -2941,4 +2942,197 @@ function flacPanel(app, box, signal) {
   const laden = async () => { try { zeichnen(await api.get('/admin/flac', { signal })); } catch (e) { if (!signal?.aborted) box.innerHTML = `<h2 style="font-size:1.15rem">${t('In FLAC umwandeln')}</h2><p class="fehler">${h(e.message)}</p>`; } };
   const planen = () => { clearTimeout(timer); timer = setTimeout(laden, takt(box, 1500)); };
   laden();
+}
+
+/**
+ * Editionen zusammenlegen / Titel in eine andere Edition verschieben.
+ * quelle: { edition_id } (ganze Edition) oder { track_id } (ein Titel vorausgewählt).
+ * Links: Von (Titelauswahl) → Nach (Editionen des Albums, Suche in anderen Alben) → Einsortieren; rechts die Vorschau.
+ */
+export async function editionenZusammenlegen(app, quelle, nachher = () => {}) {
+  const start = await versuche(() => api.get(quelle.track_id ? `/admin/tracks/${quelle.track_id}/verschieben` : `/admin/editionen/${quelle.edition_id}/verschieben`));
+  if (!start) return;
+  const von = start.quelle;
+  const alle = start.titel.map((x) => x.id);
+  const gewaehlt = new Set(start.auswahl || alle);
+  let ziele = start.ziele;
+  let ziel = ziele.find((z) => z.id === start.vorschlag) || ziele[0] || null;
+  let art = 'nummer';
+  let plan = null;
+  let suche = ziele.length ? null : { q: '', treffer: [], fokus: true }; // null = Editionen des Albums, sonst { q, treffer }
+  const aufgeklappt = new Set();
+  const quellName = (q) => (q === 'musicbrainz' ? 'MusicBrainz' : q === 'manuell' ? t('von Hand') : 'Tags');
+  const info = (k) => [quellName(k.quelle), tn(k.discs || 1, '1 CD', '{n} CDs'), k.dateien === k.tracks ? tn(k.tracks, '1 Titel', '{n} Titel') : t('{a}/{b} Titel', { a: k.dateien, b: k.tracks }), k.qualitaet].filter(Boolean).join(' · ');
+  const bild = (k) => (k.cover ? `<img src="${h(k.cover)}" alt="" loading="lazy">` : `<span class="ezl-ohne">${icon('album', 22)}</span>`);
+  const karte = (k, an) => `<button type="button" class="ezl-ziel${an ? ' an' : ''}" data-ziel="${k.id}" aria-pressed="${an}">${bild(k)}
+    <span class="ezl-ziel-tx"><b title="${h(k.titel)}">${h(k.titel)}</b><span>${h(suche ? `${k.kuenstler} · ${info(k)}` : info(k))}</span><small title="${h(k.ordner || '')}">${h(k.ordner || '–')}</small></span>
+    <span class="ezl-ziel-marken">${k.angezeigt ? `<span class="ezl-m">${t('angezeigt')}</span>` : ''}${k.empfohlen ? `<span class="ezl-m gut">${t('passt am besten')}</span>` : ''}</span></button>`;
+  const alleGewaehlt = () => gewaehlt.size === alle.length;
+  const d = dialog({
+    titel: t('Editionen zusammenlegen'),
+    breit: true,
+    inhalt: '<div data-ezl class="ezl-rumpf"><div class="lade"></div></div>',
+    knoepfe: [{ text: t('Abbrechen'), wert: 'abbrechen', art: 'zweit' }, { text: t('Zusammenlegen'), wert: 'ok' }],
+    beimOeffnen: (el) => {
+      el.classList.add('mbv', 'ezl');
+      el.style.width = '';
+      const rumpf = el.querySelector('[data-ezl]');
+      const fuss = el.querySelector('.dialog-fuss');
+      const fussLinks = document.createElement('div');
+      fussLinks.className = 'mbv-fuss-links';
+      fuss.prepend(fussLinks);
+      const knopf = fuss.querySelector('button[value="ok"]');
+      const kopf = el.querySelector('.dialog-kopf h3');
+      let nr = 0;
+      const vorschauLaden = async () => {
+        plan = null;
+        zeichnen();
+        if (!ziel || !gewaehlt.size) return;
+        const meinNr = ++nr;
+        try {
+          const p = await api.post(`/admin/editionen/${von.id}/verschieben`, { nach: ziel.id, art, tracks: alleGewaehlt() ? [] : [...gewaehlt] });
+          if (meinNr !== nr) return;
+          plan = p;
+        } catch (e) {
+          if (meinNr !== nr) return;
+          plan = { fehler: e.message };
+        }
+        zeichnen();
+      };
+      const titelWahl = () => start.titel.map((x) => `<label class="ezl-w"><input type="checkbox" data-tw="${x.id}" ${gewaehlt.has(x.id) ? 'checked' : ''}><span class="ezl-nr">${start.titel.some((y) => y.disc !== x.disc) ? `${x.disc}-` : ''}${x.pos}</span><span class="mbv-t" title="${h(x.titel)}">${h(x.titel)}</span><span class="mbv-zeit">${dauer(x.laenge_ms)}</span></label>`).join('');
+      const zeile = (z) => {
+        const chip = { luecke: `<span class="ezl-st gut">${t('füllt Lücke')}</span>`, neu: `<span class="ezl-st abw">${t('kommt dazu')}</span>`,
+          doppelt: `<span class="ezl-st doppelt" title="${h(t('Der Titel hat schon eine Datei. Beide bleiben am Titel, gespielt wird die bessere.'))}">${t('doppelt · 2. Datei')}</span>`,
+          fehlt: `<span class="ezl-st fehlt">${t('fehlt weiter')}</span>` }[z.status] || '';
+        const kl = { luecke: ' neu', neu: ' neu extra', doppelt: ' neu doppelt', fehlt: ' leer' }[z.status] || '';
+        return `<li class="ezl-z${kl}"><span class="ezl-nr">${z.disc}-${h(z.nummer)}</span><div class="ezl-t"><div class="mbv-t" title="${h(z.titel)}">${h(z.titel)}</div>
+          <div class="mbv-u">${z.laenge_ms ? `<span class="mbv-zeit">${dauer(z.laenge_ms)}</span>` : ''}${z.datei ? dateinameKurz(z.datei) : t('keine Datei dabei')}</div></div>${chip}</li>`;
+      };
+      const vorschau = () => {
+        if (!ziel) return `<p class="hinweis ezl-leer">${t('Dieses Album hat keine weitere Edition. Suche links eine Edition aus einem anderen Album.')}</p>`;
+        if (!gewaehlt.size) return `<p class="hinweis ezl-leer">${t('Kein Titel ausgewählt.')}</p>`;
+        if (!plan) return '<div class="lade"></div>';
+        if (plan.fehler) return `<div class="fehler">${h(plan.fehler)}</div>`;
+        const discs = new Map();
+        plan.ziel.forEach((z) => { if (!discs.has(z.disc)) discs.set(z.disc, []); discs.get(z.disc).push(z); });
+        const out = [];
+        for (const [n, zeilen] of discs) {
+          const geaendert = zeilen.some((z) => ['luecke', 'neu', 'doppelt'].includes(z.status));
+          const ganzNeu = zeilen.every((z) => z.status === 'neu');
+          const ohne = zeilen.filter((z) => z.status === 'fehlt').length;
+          const zu = !geaendert && !aufgeklappt.has(n);
+          const unter = ganzNeu ? t('{n} Titel, Reihenfolge wie bisher', { n: zeilen.length })
+            : geaendert ? (ohne ? t('{n} Titel · {m} ohne Datei', { n: zeilen.length, m: ohne }) : tn(zeilen.length, '1 Titel', '{n} Titel'))
+            : `${tn(zeilen.length, '1 Titel', '{n} Titel')} · ${t('unverändert')}`;
+          out.push(`<li class="ezl-cd${ganzNeu ? ' neu' : ''}"><span>${icon('album', 15)} ${t('CD {n}', { n })}${ganzNeu ? ` <span class="ezl-st abw">${t('neu')}</span>` : ''}</span><small>${h(unter)}</small>${geaendert ? '' : `<button type="button" class="ezl-mini" data-cd="${n}">${zu ? t('zeigen') : t('ausblenden')}</button>`}</li>`);
+          if (!zu) out.push(...zeilen.map(zeile));
+        }
+        return out.join('');
+      };
+      const legende = () => {
+        if (!plan || plan.fehler) return '';
+        const z = plan.zaehler;
+        return [z.luecke && `<span class="mbv-p gut"><span><b>${z.luecke}</b> ${tn(z.luecke, 'füllt eine Lücke', 'füllen Lücken')}</span></span>`,
+          z.neu && `<span class="mbv-p abweichend"><span><b>${z.neu}</b> ${tn(z.neu, 'kommt dazu', 'kommen dazu')}</span></span>`,
+          z.doppelt && `<span class="mbv-p doppelt"><span><b>${z.doppelt}</b> ${t('doppelt')}</span></span>`,
+          z.fehlt && `<span class="mbv-p fehlt"><span><b>${z.fehlt}</b> ${t('fehlt weiter')}</span></span>`].filter(Boolean).join('');
+      };
+      const zusammenfassung = () => {
+        if (!plan || plan.fehler || !ziel) return '';
+        const z = plan.zaehler;
+        const teile = [z.luecke && tn(z.luecke, 'eine Lücke wird gefüllt', '{n} Lücken werden gefüllt'),
+          z.neu && tn(z.neu, 'ein Titel kommt dazu', '{n} Titel kommen dazu'),
+          z.doppelt && tn(z.doppelt, 'eine Datei wird zweite Fassung eines vorhandenen Titels', '{n} Dateien werden zweite Fassung vorhandener Titel')].filter(Boolean);
+        const satz = teile.join(', ');
+        return `${h(satz.charAt(0).toUpperCase() + satz.slice(1))}. ${h(plan.quelle_leer ? t('„{titel}“ ist danach leer und verschwindet.', { titel: von.titel }) : t('„{titel}“ behält die übrigen Titel.', { titel: von.titel }))}`;
+      };
+      const zeichnen = () => {
+        const ganz = alleGewaehlt();
+        kopf.textContent = ganz ? t('Editionen zusammenlegen') : t('Titel in andere Edition verschieben');
+        knopf.textContent = ganz ? t('Zusammenlegen') : t('Verschieben');
+        knopf.disabled = !plan || !!plan.fehler || !ziel || !gewaehlt.size;
+        const liste = suche ? suche.treffer : ziele;
+        const offenWahl = rumpf.querySelector('.ezl-titelwahl')?.open ?? !!start.auswahl;
+        const scrollL = rumpf.querySelector('.ezl-links')?.scrollTop || 0;
+        const scrollR = rumpf.querySelector('.ezl-vliste')?.scrollTop || 0;
+        rumpf.innerHTML = `<section class="ezl-links">
+          <div class="ezl-schritt"><span>1</span>${t('Von')}</div>
+          <div class="ezl-quelle">${bild(von)}<span class="ezl-ziel-tx"><b title="${h(von.titel)}">${h(von.titel)}</b><span>${h(info(von))}</span><small title="${h(von.ordner || '')}">${h(von.ordner || '–')}</small></span></div>
+          <details class="ezl-titelwahl"${offenWahl ? ' open' : ''}><summary>${ganz ? tn(alle.length, 'Der eine Titel', 'Alle {n} Titel') : t('{a} von {b} Titeln ausgewählt', { a: gewaehlt.size, b: alle.length })} <span>${t('ändern')}</span></summary>
+            <div class="ezl-wkopf"><button type="button" class="ezl-mini" data-alle>${ganz ? t('keinen') : t('alle')}</button></div><div class="ezl-wliste">${titelWahl()}</div></details>
+          <div class="ezl-schritt"><span>2</span>${t('Nach')}</div>
+          ${suche !== null ? `<div class="such-gross ezl-such">${icon('suche', 16)}<input type="search" data-ezl-q value="${h(suche.q)}" placeholder="${t('Album oder Künstler …')}" autocomplete="off"></div>` : ''}
+          <div class="ezl-ziele">${liste.map((k) => karte(k, ziel && k.id === ziel.id)).join('') || (suche ? `<p class="hinweis" style="margin:0">${suche.q.length < 2 ? t('Mindestens zwei Zeichen eingeben.') : t('Nichts gefunden.')}</p>` : '')}
+            <button type="button" class="ezl-suche" data-ezl-suche>${suche ? t('Zurück zu den Editionen dieses Albums') : t('Edition eines anderen Albums suchen …')}</button></div>
+          <div class="ezl-schritt"><span>3</span>${t('Einsortieren')}</div>
+          <div class="mbv-seg ezl-seg" role="group"><button type="button" data-art="nummer" aria-pressed="${art === 'nummer'}">${t('nach CD- und Tracknummer')}</button><button type="button" data-art="cd" aria-pressed="${art === 'cd'}">${t('als eigene CD anhängen')}</button></div>
+          <p class="ezl-hinweis">${art === 'nummer' ? t('Die Titel landen an ihrer Nummer. Freie Plätze der Ziel-Edition (bei MusicBrainz „Datei fehlt“) werden gefüllt, belegte bekommen die Datei als zweite Fassung.') : t('Die Titel bleiben zusammen und in ihrer Reihenfolge, als neue CD hinter den vorhandenen.')}</p>
+        </section>
+        <section class="ezl-rechts">
+          <div class="ezl-vkopf"><b>${t('Ergebnis')}</b><span title="${h(ziel?.titel || '')}">${h(ziel?.titel || '')}</span></div>
+          <div class="ezl-legende">${legende()}</div>
+          <ol class="ezl-vliste">${vorschau()}</ol>
+        </section>`;
+        fussLinks.innerHTML = `<div class="ezl-was">${zusammenfassung()}</div><div class="mbv-was">${t('Dateien bleiben, wo sie liegen – nur die Zuordnung ändert sich. Das Ergebnis bleibt auch nach dem nächsten Einlesen so.')}</div>`;
+        rumpf.querySelector('.ezl-links').scrollTop = scrollL;
+        rumpf.querySelector('.ezl-vliste').scrollTop = scrollR;
+        const q = rumpf.querySelector('[data-ezl-q]');
+        if (q && suche?.fokus) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); suche.fokus = false; }
+      };
+      let suchTimer = null;
+      let suchNr = 0;
+      rumpf.addEventListener('input', (e) => {
+        const q = e.target.closest('[data-ezl-q]');
+        if (!q) return;
+        suche.q = q.value;
+        clearTimeout(suchTimer);
+        suchTimer = setTimeout(async () => {
+          const meinNr = ++suchNr;
+          const r = suche.q.trim().length >= 2 ? await api.get(`/admin/editionen-suche?q=${encodeURIComponent(suche.q.trim())}&ohne=${von.id}`).catch(() => ({ editionen: [] })) : { editionen: [] };
+          if (meinNr !== suchNr || !suche) return;
+          suche.treffer = r.editionen;
+          suche.fokus = true;
+          zeichnen();
+        }, 250);
+      });
+      rumpf.addEventListener('change', (e) => {
+        const c = e.target.closest('[data-tw]');
+        if (!c) return;
+        const id = Number(c.dataset.tw);
+        if (c.checked) gewaehlt.add(id); else gewaehlt.delete(id);
+        vorschauLaden();
+      });
+      rumpf.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.ziel) {
+          const id = Number(b.dataset.ziel);
+          ziel = (suche ? suche.treffer : ziele).find((k) => k.id === id) || ziel;
+          aufgeklappt.clear();
+          vorschauLaden();
+        } else if (b.dataset.art) {
+          art = b.dataset.art;
+          vorschauLaden();
+        } else if (b.hasAttribute('data-ezl-suche')) {
+          suche = suche ? null : { q: '', treffer: [], fokus: true };
+          zeichnen();
+        } else if (b.dataset.cd) {
+          const n = Number(b.dataset.cd);
+          if (aufgeklappt.has(n)) aufgeklappt.delete(n); else aufgeklappt.add(n);
+          zeichnen();
+        } else if (b.hasAttribute('data-alle')) {
+          if (alleGewaehlt()) gewaehlt.clear(); else alle.forEach((id) => gewaehlt.add(id));
+          vorschauLaden();
+        }
+      });
+      vorschauLaden();
+    },
+  });
+  const r = await d;
+  if (!r || !ziel) return;
+  const erg = await versuche(() => api.post(`/admin/editionen/${von.id}/verschieben`, { nach: ziel.id, art, tracks: gewaehlt.size === alle.length ? [] : [...gewaehlt], ausfuehren: true }));
+  if (!erg) return;
+  toast(erg.meldung);
+  if (erg.quelle_geloescht && location.pathname.startsWith(`/alben/${von.album_id}`)) app.navigieren(`/alben/${erg.album_id}`);
+  else nachher();
 }
