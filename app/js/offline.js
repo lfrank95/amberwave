@@ -207,6 +207,13 @@ class Offline extends EventTarget {
   /** Gespeicherte Angaben eines Titels für den Player (mit Lautheit) */
   track(id) { return this.titel.get(Number(id))?.track || null; }
   lautheit(id) { return this.titel.get(Number(id))?.lh || null; }
+  /** Nachgereichte Messwerte eines gespeicherten Titels übernehmen (er wurde gespeichert, bevor die Messung fertig war) */
+  lautheitSetzen(id, lh) {
+    const d = this.titel.get(Number(id));
+    if (!d || !lh || JSON.stringify(d.lh) === JSON.stringify(lh)) return;
+    d.lh = lh;
+    this.schreiben('titel', d).catch(() => {});
+  }
   dauer(id) { return this.titel.get(Number(id))?.dauer || 0; }
   /** Format des gespeicherten Tons: 'opus' (lückenlos über den Motor) oder die Dateiendung des Originals */
   format(id) { return this.titel.get(Number(id))?.format || 'opus'; }

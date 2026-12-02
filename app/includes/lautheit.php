@@ -292,12 +292,36 @@ function lh_stapel(int $sekunden = 50): int
     $laufend = [];   // [proc, pipe, datei, edition, puffer]
     $fertig = 0;
     $editionen = [];
-    $offen = static fn() => db_alle('SELECT d.id, d.pfad, m.edition_id FROM dateien d
-        JOIN tracks t ON t.id = d.track_id JOIN datentraeger m ON m.id = t.datentraeger_id
-        WHERE d.lautheit_am IS NULL ORDER BY m.edition_id, d.id LIMIT 200');
+    // Alben, die gerade gespielt werden, zuerst (lh_vorrang_merken); dann der Rest in Editionsreihenfolge
+    $offen = static function (bool $nurVorrang = false): array {
+        $v = array_keys(lh_vorrang());
+        if (!$v) {
+            return $nurVorrang ? [] : db_alle('SELECT d.id, d.pfad, m.edition_id FROM dateien d
+                JOIN tracks t ON t.id = d.track_id JOIN datentraeger m ON m.id = t.datentraeger_id
+                WHERE d.lautheit_am IS NULL ORDER BY m.edition_id, d.id LIMIT 200');
+        }
+        [$in, $p] = db_in($v, 'vr');
+        return db_alle("SELECT d.id, d.pfad, m.edition_id FROM dateien d
+            JOIN tracks t ON t.id = d.track_id JOIN datentraeger m ON m.id = t.datentraeger_id
+            WHERE d.lautheit_am IS NULL" . ($nurVorrang ? " AND m.edition_id IN {$in}" : '') . "
+            ORDER BY (m.edition_id IN {$in}) DESC, m.edition_id, t.datentraeger_id, t.pos, d.id LIMIT 200", $p);
+    };
     $warteschlange = $offen();
     $vergeben = [];
+    $vorrangStand = (string) @file_get_contents(lh_vorrang_datei());
+    $vorrangGeprueft = time();
     while (($warteschlange || $laufend)) {
+        // kam während des Laufs ein Album dazu, das jetzt gespielt wird? Dann kommt es vor den Rest
+        if (time() - $vorrangGeprueft >= 2) {
+            $vorrangGeprueft = time();
+            $m = (string) @file_get_contents(lh_vorrang_datei());
+            if ($m !== $vorrangStand && time() < $ende) {
+                $vorrangStand = $m;
+                $vorn = array_values(array_filter($offen(true), static fn($d) => !isset($vergeben[$d['id']])));
+                $ids = array_flip(array_column($vorn, 'id'));
+                $warteschlange = array_merge($vorn, array_values(array_filter($warteschlange, static fn($d) => !isset($ids[$d['id']]))));
+            }
+        }
         // neue starten
         while (count($laufend) < $parallel && $warteschlange && time() < $ende) {
             $d = array_shift($warteschlange);
@@ -336,6 +360,10 @@ function lh_stapel(int $sekunden = 50): int
                 $fehler = $e['zeilen'] === 0 ? ('ffmpeg: ' . trim(mb_substr(preg_replace('/\s+/', ' ', $l['puffer']), -200))) : '';
                 lh_speichern($l['datei'], $e, $status !== 0 && $e['zeilen'] === 0 ? $fehler : '');
                 $editionen[$l['edition']] = true;
+                // läuft das Album gerade, seinen Album-Wert sofort berechnen, sobald der letzte Titel gemessen ist
+                if (isset(lh_vorrang()[$l['edition']])) {
+                    lh_album_berechnen($l['edition']);
+                }
                 $fertig++;
                 unset($laufend[$i]);
             }
@@ -349,6 +377,22 @@ function lh_stapel(int $sekunden = 50): int
     }
     foreach (array_keys($editionen) as $e) {
         lh_album_berechnen($e);
+    }
+    // Vorrang aufräumen: fertige Alben raus (Album-Wert nachholen, falls ein früherer Lauf abgebrochen war)
+    $v = lh_vorrang();
+    $rest = [];
+    foreach ($v as $e => $t) {
+        $fertig = (int) db_wert('SELECT COUNT(*) FROM dateien d JOIN tracks t ON t.id = d.track_id JOIN datentraeger m ON m.id = t.datentraeger_id
+            WHERE m.edition_id = :e AND d.lautheit_am IS NULL', ['e' => $e]) === 0;
+        if (!$fertig || !lh_album_berechnen($e)) {
+            if (!$fertig) {
+                $rest[$e] = $t;
+            }
+        }
+    }
+    if (count($rest) !== count($v)) {
+        @file_put_contents(lh_vorrang_datei() . '.neu', json_encode($rest));
+        @rename(lh_vorrang_datei() . '.neu', lh_vorrang_datei());
     }
     flock($sperre, LOCK_UN);
     fclose($sperre);
@@ -404,11 +448,11 @@ function lh_fuer_tracks(array $ids): array
         return [];
     }
     [$in, $p] = db_in($ids, 'lh');
-    $zeilen = db_alle("SELECT t.id, m.edition_id, e.album_lufs, e.album_true_peak
+    $zeilen = db_alle("SELECT t.id, m.edition_id, e.album_lufs, e.album_true_peak, e.album_lautheit_am
         FROM tracks t JOIN datentraeger m ON m.id = t.datentraeger_id JOIN editionen e ON e.id = m.edition_id
         WHERE t.id IN {$in}", $p);
-    $leer = array_fill_keys(['lufs', 'true_peak', 'rg_track_db', 'rg_album_db', 'rg_track_peak', 'rg_album_peak'], null);
-    $beste = db_beste_dateien(array_column($zeilen, 'id'), 'd.lufs, d.true_peak, d.rg_track_db, d.rg_album_db, d.rg_track_peak, d.rg_album_peak');
+    $leer = array_fill_keys(['lufs', 'true_peak', 'rg_track_db', 'rg_album_db', 'rg_track_peak', 'rg_album_peak', 'lautheit_am'], null);
+    $beste = db_beste_dateien(array_column($zeilen, 'id'), 'd.lufs, d.true_peak, d.rg_track_db, d.rg_album_db, d.rg_track_peak, d.rg_album_peak, d.lautheit_am');
     foreach ($zeilen as &$z) {
         $z += $beste[(int) $z['id']] ?? $leer;
     }
@@ -440,9 +484,91 @@ function lh_fuer_tracks(array $ids): array
         if ($x['t'] === null && $x['a'] === null) {
             $x['q'] = 'fehlt';
         }
+        // vorläufig: Titel oder Album noch nicht fertig gemessen – der Player fragt dann bald wieder nach (statt den Stand
+        // bis zum Neuladen zu behalten)
+        if (konfig()['lautheit']['aktiv'] && ($z['lautheit_am'] === null || $z['album_lautheit_am'] === null)) {
+            $x['v'] = 1;
+        }
         $aus[(int) $z['id']] = $x;
     }
     return $aus;
+}
+
+/** Datei mit den Editionen, die jetzt gespielt werden und noch nicht fertig gemessen sind: [edition => Zeitpunkt] */
+function lh_vorrang_datei(): string
+{
+    return konfig()['pfade']['cache'] . '/tmp/lautheit-vorrang.json';
+}
+
+function lh_vorrang(): array
+{
+    $v = json_decode((string) @file_get_contents(lh_vorrang_datei()), true);
+    $v = is_array($v) ? array_filter($v, static fn($t) => is_int($t) && $t > time() - 3600) : [];
+    $aus = [];
+    foreach ($v as $e => $t) {
+        $aus[(int) $e] = $t;
+    }
+    return $aus;
+}
+
+/**
+ * Diese Titel laufen gerade (oder gleich): ihre Alben zuerst messen und die Messung sofort anstoßen, statt auf den
+ * Minutentakt und den Rest der Bibliothek zu warten. Frisch importierte Alben haben sonst als letzte ihre Werte.
+ */
+function lh_vorrang_merken(array $trackIds): void
+{
+    $trackIds = array_slice(array_values(array_unique(array_filter(array_map('intval', $trackIds)))), 0, 10);
+    if (!$trackIds || !konfig()['lautheit']['aktiv']) {
+        return;
+    }
+    [$in, $p] = db_in($trackIds, 'lv');
+    $editionen = array_map('intval', array_column(db_alle("SELECT DISTINCT m.edition_id FROM tracks t
+        JOIN datentraeger m ON m.id = t.datentraeger_id JOIN editionen e ON e.id = m.edition_id
+        WHERE t.id IN {$in} AND (e.album_lautheit_am IS NULL OR EXISTS (SELECT 1 FROM tracks t2 JOIN datentraeger m2 ON m2.id = t2.datentraeger_id
+            JOIN dateien d ON d.track_id = t2.id WHERE m2.edition_id = m.edition_id AND d.lautheit_am IS NULL))", $p), 'edition_id'));
+    if (!$editionen) {
+        return;
+    }
+    $v = lh_vorrang();
+    $neu = false;
+    foreach ($editionen as $e) {
+        $neu = $neu || !isset($v[$e]);
+        $v[$e] = time();
+    }
+    arsort($v);
+    $v = array_slice($v, 0, 50, true);
+    $datei = lh_vorrang_datei();
+    @file_put_contents($datei . '.neu', json_encode($v));
+    @rename($datei . '.neu', $datei);
+    // höchstens alle 10 s einen Messlauf anstoßen (läuft schon einer, holt der sich die neuen Alben selbst)
+    $stoss = konfig()['pfade']['cache'] . '/tmp/lautheit-anstoss';
+    if (($neu || time() - (int) @filemtime($stoss) > 10) && !lh_laeuft()) {
+        @touch($stoss);
+        require_once __DIR__ . '/plattform.php';
+        $skript = aw_realpath(__DIR__ . '/../scripts/lautheit.php');
+        if ($skript) {
+            aw_hintergrund(aw_arg(aw_php()) . ' ' . aw_arg((string) $skript));
+        }
+    }
+}
+
+/**
+ * Lautheit, mit der ein noch nicht gemessener Titel vorläufig gespielt wird: der Median der gemessenen Alben dieser
+ * Bibliothek (stündlich neu), solange es noch keine 5 gibt −10 LUFS (typisch für heutige Pop-/Rock-Master).
+ * Lieber etwas zu leise als ungebremst laut – sobald die Messung da ist, gleitet der Player auf den richtigen Wert.
+ */
+function lh_schaetzung(): float
+{
+    $datei = konfig()['pfade']['cache'] . '/tmp/lautheit-schaetzung.json';
+    $c = json_decode((string) @file_get_contents($datei), true);
+    if (is_array($c) && isset($c['wert'], $c['zeit']) && $c['zeit'] > time() - 3600) {
+        return (float) $c['wert'];
+    }
+    $werte = array_map('floatval', array_column(db_alle('SELECT album_lufs FROM editionen WHERE album_lufs IS NOT NULL ORDER BY album_lufs'), 'album_lufs'));
+    $n = count($werte);
+    $wert = $n >= 5 ? round($n % 2 ? $werte[intdiv($n, 2)] : ($werte[$n / 2 - 1] + $werte[$n / 2]) / 2, 1) : -10.0;
+    @file_put_contents($datei, json_encode(['wert' => $wert, 'zeit' => time()]));
+    return $wert;
 }
 
 /** Gain-Wert aus einer Anfrage (dB) prüfen; null = keiner */

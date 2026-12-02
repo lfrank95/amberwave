@@ -367,13 +367,15 @@ export class LueckenlosMotor extends EventTarget {
       if (!angelegt) {
         kette.forEach((t, i) => {
           const d = dauern[i] || (t.laenge_ms || 0) / 1000;
-          this.abschnitte.push({ track: t, start: s, dauer: d, ab: i === 0 ? ab : 0, geladen: false, kette: true });
+          // gain: was der Server eingerechnet hat (der Player gleicht spätere Messungen nur noch um den Unterschied an)
+          this.abschnitte.push({ track: t, start: s, dauer: d, ab: i === 0 ? ab : 0, geladen: false, kette: true, gain: Math.round(gains[i] * 100) / 100 });
           s += d;
         });
         if (this.abschnitte.length === kette.length && !this.aktuell) this.aktuell = this.abschnitte[0];
         angelegt = true;
       }
       const meine = this.abschnitte.slice(this.abschnitte.length - kette.length);
+      gains.forEach((x, j) => { if (meine[erste + j]) meine[erste + j].gain = Math.round(x * 100) / 100; });
       const basis = meine[erste];
       const ende = meine[meine.length - 1].start + meine[meine.length - 1].dauer;
       this.fensterSetzen(basis.start, ende, basis.start + pos);

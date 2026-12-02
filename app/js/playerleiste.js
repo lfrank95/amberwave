@@ -470,7 +470,12 @@ export class PlayerLeiste {
     chip.classList.toggle('aus', !lh || lh.art === 'fehlt');
     chip.classList.toggle('an', !!lh && lh.art !== 'fehlt');
     if (!lh) { ziel.textContent = lang ? t('Lautheit') : t('R128 aus'); chip.title = t('Lautstärke-Angleich aus (bitgenau)'); return; }
-    if (lh.art === 'fehlt') { ziel.textContent = lang ? t('Lautheit') : 'R128 –'; chip.title = t('Lautstärke-Angleich an – dieser Titel ist noch nicht gemessen'); return; }
+    if (lh.art === 'fehlt') {
+      ziel.textContent = lang ? t('Lautheit') : 'R128 –';
+      chip.title = t('Lautstärke-Angleich an – dieser Titel ist noch nicht gemessen')
+        + (lh.geschaetzt && lh.db < 0 ? ` · ${t('vorläufig {db} dB, bis die Messung da ist', { db: komma(lh.db) })}` : '');
+      return;
+    }
     ziel.textContent = lang ? `${lh.db > 0 ? '+' : lh.db < 0 ? '' : '±'}${komma(lh.db)} dB` : `${lh.art === 'album' ? 'A' : 'T'} ${lh.db > 0 ? '+' : ''}${komma(lh.db)}`;
     chip.title = t('{art} {db} dB · {lufs} LUFS → Ziel {ziel} LUFS', { art: lh.art === 'album' ? t('Album-Gain') : t('Titel-Gain'), db: `${lh.db > 0 ? '+' : ''}${komma(lh.db, 2)}`, lufs: komma(lh.lufs), ziel: komma(lh.ziel, 0) })
       + (lh.begrenzt ? ` · ${t('Anheben begrenzt (True-Peak {tp} dBTP)', { tp: komma(lh.tp) })}` : '') + (lh.quelle === 'tags' ? ` · ${t('vorläufig aus ReplayGain-Tags')}` : '');

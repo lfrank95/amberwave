@@ -209,7 +209,7 @@ export class NerdAnsicht {
     const vor = (() => { const b = p.audio.buffered; const c = p.audio.currentTime; for (let i = 0; i < b.length; i++) if (b.start(i) <= c + 0.1 && b.end(i) > c) return b.end(i) - c; return 0; })();
     const ctx = p.raumklang?.ctx;
     const lat = ctx ? ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000 : null;
-    const gainText = !lh ? t('aus (bitgenau)') : lh.art === 'fehlt' ? t('nicht gemessen') : t(lh.art === 'album' ? 'Album {gain} dB' : 'Titel {gain} dB', { gain: `${lh.db > 0 ? '+' : ''}${k(lh.db, 2)}` });
+    const gainText = !lh ? t('aus (bitgenau)') : lh.art === 'fehlt' ? (lh.geschaetzt && lh.db < 0 ? t('nicht gemessen · vorläufig {db} dB', { db: k(lh.db, 1) }) : t('nicht gemessen')) : t(lh.art === 'album' ? 'Album {gain} dB' : 'Titel {gain} dB', { gain: `${lh.db > 0 ? '+' : ''}${k(lh.db, 2)}` });
     this.wegZeigen(d, lh, vor, ctx, lat);
     this.el.querySelector('[data-n-werte]').innerHTML = `
       <h4>${t('Titel')}</h4><dl>
@@ -279,7 +279,7 @@ export class NerdAnsicht {
       art: original ? 'gut' : 'veraendert' });
     // 3. Lautheit
     stationen.push(!lh ? { titel: t('Lautheit'), wert: t('aus'), info: t('wie gemastert'), art: 'aus' }
-      : lh.art === 'fehlt' ? { titel: t('Lautheit'), wert: t('nicht gemessen'), info: t('spielt ohne Angleich'), art: 'aus' }
+      : lh.art === 'fehlt' ? { titel: t('Lautheit'), wert: t('nicht gemessen'), info: lh.geschaetzt && lh.db < 0 ? t('vorläufig {db} dB, bis die Messung da ist', { db: k(lh.db, 1) }) : t('spielt ohne Angleich'), art: 'aus' }
       : { titel: t('Lautheit'), wert: t(lh.art === 'album' ? 'Album {gain} dB' : 'Titel {gain} dB', { gain: `${lh.db > 0 ? '+' : ''}${k(lh.db)}` }),
         info: `${k(lh.lufs)} → ${k(lh.ziel, 0)} LUFS · ${p.gainAmServer ? t('im Stream') : p.nativ ? t('Engine') : ctx ? 'Web Audio' : t('Lautstärke')}${lh.begrenzt ? ` · ${t('begrenzt')}` : ''}`, art: Math.abs(lh.db) < 0.05 ? 'gut' : 'angepasst' });
     // 4. Klang

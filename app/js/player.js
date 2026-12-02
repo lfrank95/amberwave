@@ -101,6 +101,10 @@ export class Player extends EventTarget {
     // Lückenlose Wiedergabe (gapless): ein durchgehender Strom, Titel sample-genau aneinander
     this.lautheit = new Map(); // Track-ID -> Messwerte (vom Server, einmal je Sitzung)
     this.lhDecke = -1;         // höchster True-Peak nach dem Anheben (dBTP)
+    this.lhSchaetzung = null;  // vorläufige Lautheit (LUFS) für noch nicht gemessene Titel – vom Server, Median der Bibliothek
+    this._stromGain = null;    // {track, db}: Gain, den der Server in den laufenden Einzel-Stream eingerechnet hat
+    // Noch nicht (fertig) gemessene Titel: alle 10 s nachfragen und den neuen Wert sanft übernehmen – ohne Neuladen
+    setInterval(() => this.lautheitNachziehen(), 10000);
     this.motor = new LueckenlosMotor(this.audio, {
       // Gespeichertes Original (FLAC, MP3 …) passt nicht in den Opus-Strom: dort endet der Motor, der Player lädt es einzeln
       naechster: (t) => { const n = this.naechsterNach(t); return n && (n.connect || (this.lokal(n) && offline.format(n.id) !== 'opus')) ? null : n; },
@@ -393,6 +397,7 @@ export class Player extends EventTarget {
     const t = ab > 0.5 ? `&t=${ab.toFixed(1)}` : '';
     // Umgewandelte Streams bekommen den Lautheitsangleich gleich vom Server (dann geht auch Anheben ohne Web Audio)
     const g = q !== 'original' ? this.lautheitFuer(track)?.db || 0 : 0;
+    if (track === this.track) this._stromGain = { track, db: Math.round(g * 100) / 100 };
     return netzweg.url(`/api/v1/stream/${track.id}?q=${q}${q === 'original' ? '' : t}${g ? `&g=${g.toFixed(2)}` : ''}`);
   }
 
@@ -402,31 +407,68 @@ export class Player extends EventTarget {
   }
 
   // ---------- Lautheit (EBU R128) ----------
-  /** Messwerte für Titel nachladen (nur fehlende; noch nicht gemessene werden nach 5 Minuten erneut gefragt) */
+  /**
+   * Messwerte für Titel nachladen. Fertige Werte gelten für die ganze Sitzung; vorläufige (v: Titel oder Album wird noch
+   * gemessen – etwa gleich nach dem Import) werden nach 10 s wieder gefragt, fehlgeschlagene Messungen nach 5 Minuten.
+   */
   async lautheitLaden(tracks) {
     if (this.einst.lautheit === 'aus') return;
     const jetzt = Date.now();
-    let ids = [...new Set((tracks || []).filter((t) => t?.id && !t.connect).map((t) => t.id))].filter((id) => {
-      const l = this.lautheit.get(id);
-      return !l || (l.q === 'fehlt' && jetzt - l.zeit > 300000);
-    });
-    // Gespeicherte Titel bringen ihre Messwerte mit (auch ohne Netz)
+    const veraltet = (l) => !l || (l.v ? jetzt - (l.zeit || 0) > 9000 : l.q === 'fehlt' && jetzt - (l.zeit || 0) > 300000);
+    let ids = [...new Set((tracks || []).filter((t) => t?.id && !t.connect).map((t) => t.id))].filter((id) => veraltet(this.lautheit.get(id)));
+    // Gespeicherte Titel bringen ihre Messwerte mit (auch ohne Netz). Waren die beim Speichern noch vorläufig, fragen wir
+    // online trotzdem den Server und schreiben den fertigen Wert zurück in den Speicher.
     ids = ids.filter((id) => {
       const l = offline.lautheit(id);
       if (!l) return true;
+      if ((l.v || l.q === 'fehlt') && !this.nurLokal) return true;
       this.lautheit.set(id, { ...l, zeit: jetzt });
       return false;
     });
     if (this.lhDecke === -1 && this.nurLokal) { const d = Number(localStorage.getItem('aw_lh_decke')); if (Number.isFinite(d) && d) this.lhDecke = d; }
+    if (this.lhSchaetzung == null) { const s = Number(localStorage.getItem('aw_lh_schaetzung')); if (Number.isFinite(s) && s) this.lhSchaetzung = s; }
     if (!ids.length || this.nurLokal) return;
+    // was gerade läuft und gleich kommt: fehlt da noch etwas, misst der Server diese Alben sofort und zuerst
+    const i0 = this.liste.indexOf(this.track);
+    const nah = new Set([this.track, ...this.liste.slice(i0 + 1, i0 + 3)].filter(Boolean).map((t) => t.id));
     for (let i = 0; i < ids.length; i += 400) {
       const teil = ids.slice(i, i + 400);
+      const jetztIds = teil.filter((id) => nah.has(id));
       try {
-        const r = await api.get(`/lautheit?ids=${teil.join(',')}`);
+        const r = await api.get(`/lautheit?ids=${teil.join(',')}${jetztIds.length ? `&jetzt=${jetztIds.join(',')}` : ''}`);
         if (typeof r?.decke === 'number') this.lhDecke = r.decke;
-        for (const id of teil) this.lautheit.set(id, r?.tracks?.[id] ? { ...r.tracks[id], zeit: jetzt } : { q: 'fehlt', zeit: jetzt });
+        if (typeof r?.schaetzung === 'number') {
+          this.lhSchaetzung = r.schaetzung;
+          try { localStorage.setItem('aw_lh_schaetzung', String(r.schaetzung)); } catch (e) { /* egal */ }
+        }
+        for (const id of teil) {
+          const neu = r?.tracks?.[id] ? { ...r.tracks[id], zeit: jetzt } : { q: 'fehlt', zeit: jetzt };
+          this.lautheit.set(id, neu);
+          if (offline.lautheit(id)) offline.lautheitSetzen(id, r?.tracks?.[id] || null);
+        }
       } catch (e) { return; } // offline – ohne Angleich weiter
     }
+  }
+
+  /**
+   * Läuft ein Titel, dessen Werte noch fehlen oder vorläufig sind (frisch importiert)? Dann nachfragen und, sobald die
+   * Messung da ist, den Gain sanft (½ s) auf den richtigen Wert gleiten lassen – mitten im Titel, ohne Neuladen.
+   */
+  async lautheitNachziehen() {
+    if (this._lhNachziehen || this.einst.lautheit === 'aus' || !this.track || this.audio.paused || this.nurLokal) return;
+    const i = this.liste.indexOf(this.track);
+    const nah = [this.track, ...this.liste.slice(i + 1, i + 4)].filter((t) => t && !t.connect);
+    if (!nah.some((t) => { const l = this.lautheit.get(t.id); return !l || l.v || l.q === 'fehlt'; })) return;
+    this._lhNachziehen = true;
+    try {
+      const vorher = this.lautheitFuer(this.track)?.db;
+      await this.lautheitLaden(nah);
+      if (this.lautheitFuer(this.track)?.db !== vorher) {
+        this.lautstaerkeAnwenden(0.15);
+        this.melden('lautheit');
+        this.melden('zustand');
+      }
+    } finally { this._lhNachziehen = false; }
   }
 
   /**
@@ -438,14 +480,22 @@ export class Player extends EventTarget {
   lautheitFuer(track, liste = this.liste, trotzAus = false) {
     if (!track || (this.einst.lautheit === 'aus' && !trotzAus)) return null;
     const l = this.lautheit.get(track.id);
-    if (!l || l.q === 'fehlt') return { db: 0, art: 'fehlt' };
+    // Noch nicht gemessen: vorläufig mit der typischen Lautheit dieser Bibliothek absenken (nie anheben) statt ungebremst
+    // laut. art bleibt 'fehlt' – überall, wo Messwerte gezeigt werden, steht weiter „nicht gemessen“.
+    const fehlt = () => {
+      const s = track.connect ? null : this.lhSchaetzung;
+      if (s == null) return { db: 0, art: 'fehlt' };
+      const db = Math.min(0, Math.round(((Number(this.einst.lautheit_ziel) || -16) - s) * 100) / 100);
+      return { db, art: 'fehlt', geschaetzt: true, schaetzung: s };
+    };
+    if (!l || l.q === 'fehlt') return fehlt();
     const i = liste.indexOf(track);
     const folgt = (a, b) => a && b && a.q !== 'fehlt' && b.q !== 'fehlt' && a.e === b.e && b.o === a.o + 1;
     const nachbar = (o) => this.lautheit.get(liste[i + o]?.id);
     const album = l.a != null && i >= 0 && (folgt(nachbar(-1), l) || folgt(l, nachbar(1)));
     const lufs = album ? l.a : (l.t ?? l.a);
     const tp = album ? l.atp : (l.ttp ?? l.atp);
-    if (lufs == null) return { db: 0, art: 'fehlt' };
+    if (lufs == null) return fehlt();
     const ziel = Number(this.einst.lautheit_ziel) || -16;
     let db = ziel - lufs;
     let begrenzt = false;
@@ -469,10 +519,23 @@ export class Player extends EventTarget {
     return this.modus?.art === 'umgewandelt';
   }
 
-  /** Lautstärke-Faktor für einen Titel (Regler × Lautheitsangleich, sofern der nicht schon im Stream steckt) */
-  /** Lautheits-Gain linear, soweit er im Browser angewandt wird (steckt er schon im Stream, 1) */
+  /**
+   * Gain (dB), den der Server schon in den Strom dieses Titels eingerechnet hat. Kam die Messung erst danach (oder hat
+   * sie sich geändert), gleicht der Player nur noch den Unterschied aus – der Strom muss nicht neu angefordert werden.
+   */
+  gainImStromDb(track) {
+    if (!this.gainImStrom(track)) return 0;
+    const jetzt = this.lautheitFuer(track)?.db || 0;
+    if (this.motor?.aktiv) {
+      const a = track === this.track ? this.motor.aktuell : this.motor.abschnitte.find((x) => x.track === track);
+      return a && Number.isFinite(a.gain) ? a.gain : jetzt;
+    }
+    return this._stromGain?.track === track ? this._stromGain.db : jetzt;
+  }
+
+  /** Lautheits-Gain linear, soweit er im Browser angewandt wird (was schon im Stream steckt, nicht noch einmal) */
   gainLinear(track) {
-    const db = this.gainImStrom(track) ? 0 : (this.lautheitFuer(track)?.db || 0);
+    const db = (this.lautheitFuer(track)?.db || 0) - this.gainImStromDb(track);
     return Math.pow(10, db / 20);
   }
 
@@ -487,11 +550,12 @@ export class Player extends EventTarget {
     const angleichAn = this.einst.lautheit !== 'aus';
     const lh = this.lautheitFuer(track, this.liste, true);
     let lufs = null;
-    if (lh && lh.art !== 'fehlt' && lh.lufs != null) lufs = angleichAn && this.gainAmServer ? lh.lufs + lh.db : lh.lufs;
+    if (lh && lh.art !== 'fehlt' && lh.lufs != null) lufs = angleichAn && this.gainAmServer ? lh.lufs + this.gainImStromDb(track) : lh.lufs;
     this.raumklang.waermeLautheit(lufs);
   }
 
-  lautstaerkeAnwenden() {
+  /** tau: Zeitkonstante (s), mit der ein geänderter Angleich gleitet – 0,15 für eine nachgereichte Messung mitten im Titel */
+  lautstaerkeAnwenden(tau = 0.01) {
     this.waermeBezugAnwenden();
     // Über Web Audio: Gain vor dem Messpunkt (Meter zeigen den Pegel nach Angleich), Lautstärke dahinter; dort geht auch Anheben
     const f = this.fadeFaktor ?? 1;
@@ -501,7 +565,7 @@ export class Player extends EventTarget {
       this.audio.gain = g;
       this.audio.volume = Math.max(0, this.einst.lautstaerke) * f;
       this.raumklang?.lautstaerke(Math.max(0, this.einst.lautstaerke) * f, g);
-    } else if (this.raumklang?.angeschlossen) { this.audio.volume = 1; this.raumklang.lautstaerke(Math.max(0, this.einst.lautstaerke) * f, this.gainLinear(this.track)); }
+    } else if (this.raumklang?.angeschlossen) { this.audio.volume = 1; this.raumklang.lautstaerke(Math.max(0, this.einst.lautstaerke) * f, this.gainLinear(this.track), 0, tau); }
     else this.audio.volume = Math.min(1, this.lautstaerkeWert(this.track) * f); // ohne Web Audio kann das Element nur absenken
   }
 

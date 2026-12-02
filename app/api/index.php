@@ -388,8 +388,17 @@ $routen = [
     // Lautheit (EBU R128): Messwerte für den Player und Stand der Analyse für die Verwaltung
     ['GET', '/lautheit', function () {
         api_user();
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
         $k = konfig()['lautheit'];
-        return ['tracks' => (object) lh_fuer_tracks(explode(',', (string) ($_GET['ids'] ?? ''))), 'ziel' => $k['ziel'], 'decke' => $k['decke']];
+        $tracks = lh_fuer_tracks(explode(',', (string) ($_GET['ids'] ?? '')));
+        // jetzt = die Titel, die gerade laufen bzw. gleich kommen: fehlen deren Werte, sofort messen
+        $jetzt = array_filter(array_map('intval', explode(',', (string) ($_GET['jetzt'] ?? ''))), static fn($id) => !empty($tracks[$id]['v']));
+        if ($jetzt) {
+            lh_vorrang_merken($jetzt);
+        }
+        return ['tracks' => (object) $tracks, 'ziel' => $k['ziel'], 'decke' => $k['decke'], 'schaetzung' => lh_schaetzung()];
     }],
     ['GET', '/tracks/{id}/nerd', function ($p) {
         api_user();

@@ -4,6 +4,10 @@
 A review of the whole code base (server, web app, Windows client and engine, Amberwave OS, build pipeline). No feature changes – what you may notice is listed first.
 
 **What you may notice**
+- **Freshly imported albums no longer play at full volume, and their loudness values arrive without a reload.** Before, a track that had not been measured yet played without any adjustment, and the player kept that state (and a missing album value) for the whole session – only reloading Amberwave picked up the finished measurement. Now:
+  - an album that is being played is measured **right away and first** (instead of waiting for the next minute and for the rest of the library); its album value is computed as soon as its last track is done;
+  - until then it plays at a **provisional level** – the median loudness of your measured albums (−10 LUFS while there are fewer than five), only ever lowering, never raising. The player and the signal-path view say "not measured · provisionally … dB";
+  - the player asks again every 10 s while the current or next tracks are still provisional and **glides to the measured value within half a second, mid-track** – also for Opus streams where the server had already applied the provisional gain (the player then only applies the difference) and for tracks stored offline before they were measured (their stored values are updated).
 - **Admins confirm with their own password** when they set another account's password, create an admin account or promote an account to admin. An open admin session alone is no longer enough for that.
 - **"Stay signed in" belongs to a device.** Signing a device out (device list, device limit, password reset) now also ends its remember-me token; before, the token could sign the device back in if the device cookie was missing. A browser that lost its device cookie has to sign in once more.
 - **Windows client: extra VST folders need a confirmation in a client window**, and only folders on local drives are accepted (no network paths). Plug-ins are programs – the web page alone can no longer add a folder to load them from.

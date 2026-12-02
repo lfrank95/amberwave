@@ -418,5 +418,7 @@
  "Vor {n} Titeln": "{n} tracks ago",
  "Für den besten Klang am PC gibt es den Windows-Client (bitgenau, ASIO, VST) – Download im Profilmenü oben rechts.": "For the best sound on your PC there is the Windows client (bit-perfect, ASIO, VST) – download it from the profile menu at the top right.",
  "Windows-Client herunterladen": "Download Windows client",
- "Such dir etwas aus": "Pick something to play"
+ "Such dir etwas aus": "Pick something to play",
+ "vorläufig {db} dB, bis die Messung da ist": "provisionally {db} dB until the measurement is in",
+ "nicht gemessen · vorläufig {db} dB": "not measured · provisionally {db} dB"
 }
