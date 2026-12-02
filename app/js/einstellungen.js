@@ -4,7 +4,7 @@
 // („2 Änderungen · Verwerfen · Speichern“) – auch über mehrere Bereiche hinweg. Am Handy: erst die Liste, dann der Bereich.
 import { api, versuche } from './api.js';
 import { h, icon, toast, dialog, bestaetigen, datum, datumZeit, groesse, initialen } from './ui.js';
-import { t, tn, zahl, locale } from './i18n.js';
+import { t, tn, zahl, locale, region } from './i18n.js';
 import { QUALITAETEN, LAUTHEIT_ZIELE } from './player.js';
 import { LueckenlosMotor } from './lueckenlos.js';
 import { exportListe } from './export.js';
@@ -13,7 +13,7 @@ import { connectEinstellungenZeichnen } from './connect.js';
 import { nativ } from './nativ.js';
 import { netzweg } from './netzweg.js';
 import { direktEinrichten, tunnelEinrichten, lautheitPanel, raeumePanel, sicherungWiederherstellen } from './verwaltung.js';
-import { symbolSvg, symbolVon, ausgangName, ausgangUnter, layoutKurz } from './ausgaenge.js';
+import { symbolSvg, symbolVon, ausgangName, ausgangUnter, layoutKurz, lsVon, lsName, raumSvg } from './ausgaenge.js';
 import { ausgaengeFenster } from './ausgaenge_fenster.js';
 import { heimnetzZeichnen } from './heimnetz.js';
 import { falzStatus, falzBericht, falzWahl, falzWahlSetzen } from './falz.js';
@@ -23,26 +23,41 @@ import { offline, offlineStufen, offlineAktuell, offlineWunsch } from './offline
 import { offlineAn, offlineQualitaetText } from './offline_ui.js';
 import { android, androidJson, androidRufen } from './android.js';
 
-const BEREICHE = [
-  { id: 'app', gruppe: 'hier', titel: t('App & Updates'), icon: 'computer', text: t('Gilt nur für dieses Gerät: Version, Updates, mit welchem Server die App spricht und wie sie sich hier verhält.') },
-  { id: 'wiedergabe', gruppe: 'hier', titel: t('Wiedergabe'), icon: 'play', text: '' },
-  { id: 'ausgabe', gruppe: 'hier', titel: t('Ausgabe'), icon: 'surround', zusatz: t('dieser PC'), text: t('Nur im Windows Client · gilt für diesen PC.') },
-  { id: 'speichern', gruppe: 'hier', titel: t('Offline'), icon: 'download', nurOffline: true, text: t('Was dieses Gerät zum Hören ohne Netz speichert – und in welcher Qualität.') },
-  { id: 'konto', gruppe: 'konto', titel: t('Konto'), icon: 'profil', text: t('Name, Bild, Passwort und die Geräte, auf denen du angemeldet bist – gilt überall, wo du angemeldet bist.') },
-  { id: 'dashboard', gruppe: 'server', titel: t('Dashboard'), icon: 'tacho', link: '/dashboard', text: '' },
-  { id: 'geraet', gruppe: 'server', titel: t('Amberwave OS'), icon: 'computer', nurOs: true, text: t('Dieses Gerät: Name im Netz, Netzwerk, wo die Musik liegt, Speicher, Updates und Strom.') },
-  { id: 'bibliothek', gruppe: 'server', titel: t('Bibliothek & Automatik'), icon: 'alben', text: t('Wann Amberwave selbst einliest, abgleicht und misst. Von Hand ausführen geht weiter unter Verwaltung › Bibliothek.') },
-  { id: 'dienste', gruppe: 'server', titel: t('Dienste & Schlüssel'), icon: 'schluessel', text: t('Zugänge zu Diensten für Metadaten, Bilder und Übersetzungen. Schlüssel werden verschlüsselt gespeichert und nie wieder angezeigt.') },
-  { id: 'downloads', gruppe: 'server', titel: t('Downloads'), icon: 'download', text: t('Prowlarr oder Newznab-Indexer suchen, SABnzbd lädt, Amberwave übernimmt das Fertige in die Bibliothek.') },
-  { id: 'connect', gruppe: 'server', titel: 'Amberwave Connect', icon: 'connect', text: t('Andere Amberwave-Server koppeln – im Wohnwagen, bei der Familie. Stöbern, reinhören und Musik herüberholen, Ende zu Ende verschlüsselt.') },
-  { id: 'offline', gruppe: 'server', titel: t('Offline-Regeln'), icon: 'download', text: t('Was Handys und Browser speichern dürfen – zum Hören ohne Netz und als echte Datei. Gilt für alle Geräte.') },
-  { id: 'mail', gruppe: 'server', titel: t('E-Mail'), icon: 'mail', text: t('Für Freischaltungen, Ablauf-Erinnerungen und „Passwort vergessen“.') },
-  { id: 'zugang', gruppe: 'server', titel: t('Zugang & Netz'), icon: 'start', text: t('Wie Geräte den Server erreichen – zuhause und unterwegs.') },
-  { id: 'heimnetz', gruppe: 'server', titel: t('Geräte im Heimnetz'), icon: 'anlage', text: t('AV-Receiver, Fernseher und Streamer, die per DLNA abspielen. Sie erscheinen unter „Wiedergabe auf“ – Ein, Eingang und Lautstärke steuert Amberwave bei Denon/Marantz, Yamaha und Onkyo/Pioneer selbst.') },
-  { id: 'raeume', gruppe: 'server', titel: t('Räume'), icon: 'surround', text: t('Impulsantworten für den Hall im Raumklang. Sie liegen auf dem Server und gelten für alle.') },
-  { id: 'system', gruppe: 'server', titel: t('System & Ordner'), icon: 'anlage', text: t('Was Amberwave beim Start festgelegt hat – Benutzer, Ordner, Datenbank – und woher jeder Wert kommt. Geändert wird in der .env, danach den Stack neu starten.') },
-  { id: 'sicherung', gruppe: 'server', titel: t('Sicherung & Update'), icon: 'schild', text: t('Gesichert werden Datenbank und Einstellungen. Musik, Cover und .env werden nie angefasst.') },
+// Gruppen: was nur für dieses Gerät gilt, für dein Konto – und als Admin für alle (vier Server-Gruppen)
+const GRUPPEN = [
+  { id: 'hier', titel: t('Dieses Gerät'), scope: 'geraet', icon: 'computer' },
+  { id: 'konto', titel: t('Mein Konto'), scope: 'konto', icon: 'profil' },
+  { id: 'bibliothek', titel: t('Bibliothek'), scope: 'alle', icon: 'alben', server: true, text: t('Einlesen, Abgleich, Lautheit und woher neue Musik kommt.') },
+  { id: 'hoeren', titel: t('Hören & Teilen'), scope: 'alle', icon: 'surround', server: true, text: t('Was alle Geräte speichern dürfen, Räume, Receiver im Heimnetz, andere Amberwave-Server.') },
+  { id: 'zugang', titel: t('Zugang'), scope: 'alle', icon: 'start', server: true, text: t('Wie Geräte den Server erreichen und wie er Mails verschickt.') },
+  { id: 'system', titel: t('System'), scope: 'alle', icon: 'schild', server: true, text: t('Region und Sprache, Sicherung, Updates und was beim Start festgelegt ist.') },
 ];
+const gruppeVon = (id) => GRUPPEN.find((g) => g.id === id);
+const BEREICHE = [
+  { id: 'app', gruppe: 'hier', titel: t('App & Updates'), icon: 'computer', text: t('Version, Updates, mit welchem Server die App spricht und wie sie sich hier verhält.') },
+  { id: 'wiedergabe', gruppe: 'hier', titel: t('Wiedergabe'), icon: 'play', text: t('Qualität, lückenlos, Lautstärke angleichen, Raumklang.') },
+  { id: 'ausgabe', gruppe: 'hier', titel: t('Ausgabe'), icon: 'surround', nurNativ: true, text: t('Soundkarte, Treiber und Abtastrate dieses PCs – und was unterwegs mit dem Signal passiert.') },
+  { id: 'lautsprecher', gruppe: 'hier', titel: t('Lautsprecher & Raum'), icon: 'anlage', nurNativ: true, text: t('Welcher Kanal welcher Lautsprecher ist, Abstände, Pegel und Subwoofer – für jeden ASIO-Ausgang eigen.') },
+  { id: 'plugins', gruppe: 'hier', titel: t('Plug-ins (VST3)'), icon: 'regler', nurNativ: true, text: t('Eigene VST3-Effekte im Klang-Rack, z. B. Raumkorrektur oder EQ.') },
+  { id: 'speichern', gruppe: 'hier', titel: t('Offline'), icon: 'download', nurOffline: true, text: t('Was dieses Gerät zum Hören ohne Netz speichert – und in welcher Qualität.') },
+  { id: 'konto', gruppe: 'konto', titel: t('Konto'), icon: 'profil', text: t('Name, Bild, Passwort, Sprache und die Geräte, auf denen du angemeldet bist.') },
+  { id: 'bibliothek', gruppe: 'bibliothek', titel: t('Einlesen & Automatik'), icon: 'verlauf', text: t('Wann Amberwave selbst einliest und was danach passiert. Von Hand ausführen: Verwaltung › Bibliothek.') },
+  { id: 'dienste', gruppe: 'bibliothek', titel: t('Metadaten-Dienste'), icon: 'schluessel', text: t('MusicBrainz, AcoustID und Bilderdienste. Schlüssel werden verschlüsselt gespeichert und nie wieder angezeigt.') },
+  { id: 'lautheit', gruppe: 'bibliothek', titel: t('Lautheitsanalyse'), icon: 'tacho', text: t('Misst jede Datei nach EBU R128 – Grundlage für „Lautstärke angleichen“ auf allen Geräten.') },
+  { id: 'downloads', gruppe: 'bibliothek', titel: t('Usenet & Indexer'), icon: 'holen', text: t('Prowlarr oder Newznab-Indexer suchen, SABnzbd lädt, Amberwave übernimmt das Fertige in die Bibliothek.') },
+  { id: 'offline', gruppe: 'hoeren', titel: t('Offline & Dateien'), icon: 'download', text: t('Grenzen für alle Geräte: Offline-Qualität und ob Konten echte Dateien herunterladen dürfen.') },
+  { id: 'raeume', gruppe: 'hoeren', titel: t('Raumklang-Räume'), icon: 'surround', text: t('Impulsantworten für den Hall im Raumklang. Sie liegen auf dem Server und stehen allen zur Wahl.') },
+  { id: 'heimnetz', gruppe: 'hoeren', titel: t('Geräte im Heimnetz'), icon: 'anlage', text: t('AV-Receiver, Fernseher und Streamer, die per DLNA abspielen. Sie erscheinen unter „Wiedergabe auf“ – Ein, Eingang und Lautstärke steuert Amberwave bei Denon/Marantz, Yamaha und Onkyo/Pioneer selbst.') },
+  { id: 'connect', gruppe: 'hoeren', titel: 'Amberwave Connect', icon: 'connect', text: t('Andere Amberwave-Server koppeln – im Wohnwagen, bei der Familie. Stöbern, reinhören und Musik herüberholen, Ende zu Ende verschlüsselt.') },
+  { id: 'zugang', gruppe: 'zugang', titel: t('Erreichbarkeit'), icon: 'start', text: t('Zuhause per Direktzugang, unterwegs per Tunnel, und Schlüssel für Apps.') },
+  { id: 'mail', gruppe: 'zugang', titel: t('E-Mail'), icon: 'mail', text: t('Für Freischaltungen, Ablauf-Erinnerungen und „Passwort vergessen“.') },
+  { id: 'region', gruppe: 'system', titel: t('Region & Sprache'), icon: 'start', text: t('Land, Sprache, Zeitzone, Formate und Einheiten – gilt für alle. Jedes Konto kann die Sprache für sich ändern.') },
+  { id: 'sicherung', gruppe: 'system', titel: t('Sicherung & Update'), icon: 'schild', text: t('Gesichert werden Datenbank und Einstellungen. Musik, Cover und .env werden nie angefasst.') },
+  { id: 'geraet', gruppe: 'system', titel: t('Amberwave OS'), icon: 'computer', nurOs: true, text: t('Dieses Gerät: Name im Netz, Netzwerk, wo die Musik liegt, Speicher, Updates und Strom.') },
+  { id: 'system', gruppe: 'system', titel: t('Ordner & .env'), icon: 'ordner', text: t('Was Amberwave beim Start festgelegt hat – Benutzer, Ordner, Datenbank – und woher jeder Wert kommt. Geändert wird in der .env, danach den Stack neu starten.') },
+  { id: 'geaendert', gruppe: 'system', titel: t('Vom Standard abweichend'), icon: 'regler', versteckt: true, text: t('Server-Einstellungen, die in der App festgelegt wurden – jede lässt sich einzeln auf den Standard zurücksetzen.') },
+];
+const istServer = (b) => !!gruppeVon(b?.gruppe)?.server;
 const bereichVon = (id) => BEREICHE.find((b) => b.id === id);
 const GERAETE_SICHTBAR = 6;
 const AUFSCHLAG_STUFEN = [[0, t('Keine')], [100, '100 ms'], [250, t('250 ms (Standard)')], [500, '500 ms'], [750, '750 ms'], [1000, '1 s'], [1500, `${zahl(1.5)} s`], [2000, '2 s'], [2500, `${zahl(2.5)} s`], [3000, '3 s'], [4000, '4 s'], [5000, '5 s']];
@@ -167,7 +182,7 @@ const SUCHE_PERSOENLICH = [
   ['wiedergabe', 'klang', t('Raumklang und Effekte'), t('upmix space hall glow iron silk eq rack')],
   ['ausgabe', 'geraet', t('Ausgabegerät'), t('asio wasapi soundkarte interface')], ['ausgabe', 'modus', t('Exklusiv oder geteilt'), t('bitgenau wasapi')],
   ['ausgabe', 'rate', t('Abtastrate am Gerät'), t('samplerate khz')], ['ausgabe', 'aufschlag', t('Pause nach dem Umschalten'), t('ratenwechsel anlauf')],
-  ['bibliothek', 'lautheit_analyse', t('Lautheitsanalyse'), t('ebu r128 messen')], ['zugang', 'direkt', t('Direktzugang im Heimnetz'), t('cloudflare zertifikat lets encrypt dns')], ['zugang', 'tunnel', t('Cloudflare Tunnel'), t('unterwegs cloudflared von außen erreichbar')],
+  ['lautheit', 'lautheit_analyse', t('Lautheitsanalyse'), t('ebu r128 messen')], ['region', 'region', t('Region & Sprache'), t('land sprache zeitzone datum format währung einheiten metrisch')], ['plugins', 'vst', t('Plug-ins (VST3)'), t('vst plugin eq raumkorrektur')], ['lautsprecher', 'lautsprecher', t('Lautsprecher & Raum'), t('abstand pegel delay subwoofer bassmanagement kopfhörer crossfeed testton kanal')], ['zugang', 'direkt', t('Direktzugang im Heimnetz'), t('cloudflare zertifikat lets encrypt dns')], ['zugang', 'tunnel', t('Cloudflare Tunnel'), t('unterwegs cloudflared von außen erreichbar')],
   ['zugang', 'apps', t('Für Apps'), t('token api windows')], ['downloads', 'suchanbieter', t('Suchanbieter'), t('prowlarr newznab indexer usenet suche')], ['downloads', 'downloadclients', t('Downloadclients'), t('sabnzbd nzb client kategorie import ordner')], ['raeume', 'raeume', t('Impulsantworten'), t('hall voxengo ir')],
   ['geraet', 'name', t('Name im Netz'), t('hostname local adresse amberwave os gerät')], ['geraet', 'netz', t('Feste IP-Adresse'), t('netzwerk dhcp statisch ip router dns')],
   ['geraet', 'musik', t('Wo liegt deine Musik?'), t('musikquelle nas freigabe smb usb platte festplatte')], ['geraet', 'kanal', t('Stabil oder Beta'), t('updates version kanal')],
@@ -192,9 +207,9 @@ const chip = (text, art = '') => `<span class="einst-chip ${art}">${h(text)}</sp
 
 function herkunft(k) {
   const x = serverStand?.einstellungen?.[k];
-  if (offen.has(k)) return `<span class="herkunft geaendert">${offen.get(k) === null ? t('wird zurückgesetzt') : t('geändert')}</span>`;
+  if (offen.has(k)) return `<span class="herkunft geaendert">${offen.get(k) === null ? t('wird zurückgesetzt') : t('nicht gespeichert')}</span>`;
   if (!x) return '';
-  if (x.quelle === 'db') return `<span class="herkunft">${t('in der App')}</span><button type="button" class="herkunft-knopf" data-zuruecksetzen="${h(k)}" title="${h(x.env ? t('Auf den Wert aus der .env ({env}) bzw. den Standard zurücksetzen', { env: x.env }) : t('Auf den Standard zurücksetzen'))}">${t('zurücksetzen')}</button>`;
+  if (x.quelle === 'db') return `<span class="herkunft abweichend" title="${h(t('in der App festgelegt'))}">${t('geändert')}</span><button type="button" class="herkunft-knopf" data-zuruecksetzen="${h(k)}" title="${h(x.env ? t('Auf den Wert aus der .env ({env}) bzw. den Standard zurücksetzen', { env: x.env }) : t('Auf den Standard zurücksetzen'))}">${icon('wiederholen', 11)}${x.env ? '.env' : t('Standard')}</button>`;
   if (x.quelle === 'env' && !entsperrt.has(k)) return `<span class="herkunft env" title="${h(x.env)}">${icon('schild', 11)}${t('aus der .env')}</span><button type="button" class="herkunft-knopf" data-entsperren="${h(k)}">${t('In der App festlegen')}</button>`;
   if (x.quelle === 'env') return `<span class="herkunft geaendert">${t('wird in der App festgelegt')}</span>`;
   if (x.quelle === 'standard') return `<span class="herkunft">${t('Standard')}</span>`;
@@ -360,6 +375,7 @@ async function kontoZeichnen(app, inhalt, signal) {
       ${zeile('mail_info', t('E-Mails zu meinem Konto'), t('Zum Beispiel die Erinnerung, bevor das Konto abläuft.'), schalter(p.mail_info, `data-mail-info aria-label="${h(t('E-Mails zu meinem Konto'))}"`))}
       ${zeile('sprache', '<label for="einst-sprache">Sprache / Language</label>', t('Gilt für die ganze App und die Anmeldeseiten. „Automatisch“ folgt der Sprache deines Browsers.'),
         `<select id="einst-sprache" class="einst-feld" data-sprache>${[['', t('Automatisch (Browser)')], ['de', 'Deutsch'], ['en', 'English']].map(([v, tx]) => `<option value="${v}" ${(p.sprache || '') === v ? 'selected' : ''}>${h(tx)}</option>`).join('')}</select>`)}
+      ${app.ich.user.rolle === 'admin' ? quer('region', t('<b>Region & Sprache</b> des Servers – Formate, Zeitzone, Einheiten'), 'alle') : ''}
     `)}
     ${karte(t('Angemeldete Geräte'), `${p.geraete.map((g, i) => `<div class="einst-zeile einst-geraet" data-k="geraete" data-g="${g.id}" ${i >= GERAETE_SICHTBAR ? 'data-mehr hidden' : ''}>
         <span class="einst-mini">${geraetIcon(g)}</span>
@@ -638,7 +654,8 @@ function speichernZeichnen(app, inhalt) {
         `<select id="ew-oq" class="einst-feld" data-offline-q>${offlineStufen().map((q) => `<option value="${q}" ${offlineAktuell() === q ? 'selected' : ''}>${h(offlineQualitaetText(q))}</option>`).join('')}</select>`)}
       ${android ? zeile('offline_wlan', t('Nur im WLAN laden'), t('Im Mobilfunk wartet das Speichern, bis wieder WLAN da ist.'), schalter(!!androidJson('einstellungen')?.nurWlan, `data-offline-wlan aria-label="${h(t('Nur im WLAN laden'))}"`)) : ''}
     `) : ''}
-    ${karte(t('Gespeicherte Titel'), zeile('offline_liste', t('Auf diesem Gerät'), t('Was gespeichert ist, wie viel Platz es braucht, und neu laden oder löschen.'), `<a class="btn btn-zweit btn-klein" href="/offline" data-link>${t('Öffnen')}</a>`))}`;
+    ${karte(t('Gespeicherte Titel'), zeile('offline_liste', t('Auf diesem Gerät'), t('Was gespeichert ist, wie viel Platz es braucht, und neu laden oder löschen.'), `<a class="btn btn-zweit btn-klein" href="/offline" data-link>${t('Öffnen')}</a>`))}
+    ${app.ich.user.rolle === 'admin' ? quer('offline', t('<b>Offline & Dateien</b> · Grenzen für alle Geräte'), 'alle') : ''}`;
   inhalt.querySelector('[data-offline-q]')?.addEventListener('change', (ev) => {
     offlineWunsch(ev.target.value);
     persoenlich('offline_qualitaet', ev.target.value);
@@ -654,6 +671,7 @@ function speichernZeichnen(app, inhalt) {
 
 function wiedergabeZeichnen(app, inhalt) {
   const pl = app.player;
+  const admin = app.ich.user.rolle === 'admin';
   const e = pl.einst;
   const dg = LueckenlosMotor.diagnose();
   const jn = (x) => (x ? t('ja') : t('nein'));
@@ -671,10 +689,13 @@ function wiedergabeZeichnen(app, inhalt) {
     ${karte(t('Lautstärke angleichen'), `
       ${zeile('lautheit', t('Verfahren'), t('EBU R128. Albumweise, wenn Titel eines Albums in Reihenfolge laufen – leise Intros bleiben leise; sonst je Titel. Kein Limiter, keine Kompression. „Aus“ hält die Wiedergabe bitgenau.'), segment([['aus', t('Aus')], ['auto', t('Automatisch')]], e.lautheit === 'aus' ? 'aus' : 'auto', `data-lautheit aria-label="${h(t('Lautstärke angleichen'))}"`))}
       ${zeile('lautheit_ziel', `<label for="ew-lz">${t('Zielwert')}</label>`, t('Angehoben wird nur so weit, dass der True-Peak unter −1 dBTP bleibt.'), `<select id="ew-lz" class="einst-feld" data-lautheit-ziel ${e.lautheit === 'aus' ? 'disabled' : ''}>${LAUTHEIT_ZIELE.map(([w, tx]) => `<option value="${w}" ${Number(e.lautheit_ziel) === w ? 'selected' : ''}>${h(tx)}</option>`).join('')}</select>`)}
+      ${admin ? quer('lautheit', t('<b>Lautheitsanalyse</b> des Servers – misst die Dateien, nach denen hier angeglichen wird'), 'alle') : ''}
     `)}
     ${karte(t('Anzeige und Klang'), `
       ${zeile('pegel', t('Pegelanzeige im Player'), t('Kleine Spitzenpegel-Meter (dBFS) neben der Qualität. Läuft im Browser über Web Audio; an Handy/Tablet standardmäßig aus.'), schalter(pl.pegelAn, `data-pegel aria-label="${h(t('Pegelanzeige'))}"`))}
       ${zeile('klang', t('Raumklang und Effekte'), t('Upmix, Hall, Glow, Iron, Silk und EQ stellst du direkt im Player ein – über die Klang-Knöpfe und das Effektrack. Gemerkt wird pro Gerät.'), `<button type="button" class="btn btn-zweit btn-klein" data-rack-oeffnen>${t('Effektrack öffnen')}</button>`)}
+      ${admin ? quer('raeume', t('<b>Räume verwalten</b> · eigene Impulsantworten für den Hall'), 'alle') : ''}
+      ${nativ ? quer('ausgabe', t('<b>Ausgabe</b> und <b>Lautsprecher & Raum</b> dieses PCs'), 'geraet') : ''}
     `)}`;
   inhalt.querySelectorAll('[data-qualitaet]').forEach((s) => s.addEventListener('change', () => { pl.qualitaetSetzen(s.value, s.dataset.qualitaet); toast(t('Übernommen')); app.leiste?.aktualisieren?.(); }));
   const persoenlich = (feld, wert, neuLaden = false) => {
@@ -746,6 +767,7 @@ function ausgabeZeichnen(app, inhalt, signal) {
   const pl = app.player;
   const merkenGeht = typeof nativ.geraetMerken === 'function';
   let geraete = [], wahl = { geraet: '', exklusiv: false, rate: 0, aufschlag: 250 }, ausgeblendetZeigen = false, bearbeitet = null;
+  const kanalInfo = {};   // ASIO-Treiber → { gesamt, belegt }
   inhalt.innerHTML = `
     <section class="aus-buehne" data-k="geraet" data-buehne aria-label="${h(t('Signalweg'))}"></section>
     <div class="einst-karte" data-k="geraete"><h2><span>${t('Ausgabegerät')}</span><span class="einst-chip" data-geraete-zahl></span></h2><div class="aus-geraete" data-geraete><div class="lade"></div></div></div>
@@ -800,14 +822,37 @@ function ausgabeZeichnen(app, inhalt, signal) {
       : `<div class="aus-umweg">${ic('mixer', 22)}<div><span><em>${t('Windows mischt')}</em></span><span>${t('für bitgenau: Exklusiv oder ASIO')}</span></div></div>`;
     const b = $('[data-buehne]');
     b.className = `aus-buehne ${weg}${f ? '' : ' ruhe'}${f && pl.audio.aussetzerZahl ? ' mit-aussetzern' : ''}`;
+    // Signalweg als Kette: jede Stufe unverändert / verändert / umgangen, umschaltbar, wo es geht
+    const stufe = (z, ico, titel, det, extra = '') => `<li class="sw-s ${z}"><span class="sw-punkt">${ic(ico, 15)}</span><div class="sw-tx"><b>${titel}</b><small>${det}</small></div><span class="sw-st ${z}">${{ gleich: t('unverändert'), anders: t('verändert'), weg: t('umgangen') }[z]}</span><span class="sw-tun">${extra}</span></li>`;
+    const sw = [];
+    sw.push(stufe('gleich', 'datei', t('Datei'), f ? h(`${codec || 'PCM'} · ${f.bits} Bit · ${khz(f.rate)} · ${kanalText(f.kanaele)}`) : t('noch nichts abgespielt')));
+    const orig = !pl.modus || pl.modus.art === 'original' || pl.modus.qualitaet === 'original';
+    if (!orig) sw.push(stufe('anders', 'engine', t('Übertragung'), h(t('verlustbehaftet vom Server ({q})', { q: pl.modus.qualitaet }))));
+    const angleich = pl.einst.lautheit !== 'aus';
+    const lh = angleich && tr ? pl.lautheitFuer?.(tr) : null;
+    sw.push(stufe(angleich && lh && Math.abs(lh.db || 0) > 0.05 ? 'anders' : 'gleich', 'engine', t('Lautstärke angleichen'),
+      !angleich ? t('aus') : lh ? h(`${(lh.db > 0 ? '+' : '') + zahl(Math.round(lh.db * 10) / 10)} dB${lh.art === 'album' ? ` · ${t('Album')}` : ''}`) : t('an – wartet auf den Titel'),
+      schalter(angleich, `data-sw="angleich" aria-label="${h(t('Lautstärke angleichen'))}"`)));
+    const rk = pl.raumklang;
+    const effekte = rk?.angeschlossen && !pl.bypass ? (pl.einst.reihe || []).filter((x) => rk.stufeWirksam(x)).map((x) => ({ glow: 'Glow', iron: 'Iron', silk: 'Silk', eq: 'EQ' })[x] || t('Plug-in')) : [];
+    if (rk?.aktiv && !pl.bypass) effekte.unshift('Space');
+    sw.push(stufe(effekte.length ? 'anders' : 'gleich', 'engine', t('Space, Effekte & Plug-ins'), effekte.length ? h(effekte.join(' → ')) : pl.bypass ? t('Rack überbrückt') : t('aus'),
+      schalter(!pl.bypass, `data-sw="rack" aria-label="${h(t('Effekte'))}" title="${h(t('Alle Effekte überbrücken oder wieder einschalten'))}"`)));
+    const bass = pl.ausgangBassInfo;
+    if (bass?.an) sw.push(stufe('anders', 'engine', t('Bassmanagement'), h(t('unter {hz} Hz zum Subwoofer', { hz: bass.hz })), `<a href="/einstellungen/lautsprecher" data-link class="sw-link">${t('Lautsprecher')}</a>`));
+    if (g?.ausgang) sw.push(stufe(f && f.aus_kanaele < f.kanaele ? 'anders' : 'gleich', 'pfeil', t('Kanäle'), h(`${ausgangName(g.ausgang)} · ${ausgangUnter(g.ausgang)}${f && f.aus_kanaele < f.kanaele ? ` · ${t('heruntergemischt')}` : ''}`)));
+    sw.push(weg === 'geteilt'
+      ? stufe(f && gr && Math.abs(gr - f.rate) > 1 ? 'anders' : 'gleich', 'mixer', t('Windows-Mixer'), f && gr && Math.abs(gr - f.rate) > 1 ? h(t('mischt mit und rechnet {von} → {nach} um', { von: khz(f.rate), nach: khz(gr) })) : t('mischt Programme und Systemklänge dazu'))
+      : stufe('weg', 'mixer', t('Windows-Mixer'), weg === 'asio' ? t('ASIO geht an Windows vorbei') : t('Exklusiv – Amberwave hat das Gerät für sich')));
+    sw.push(stufe(f?.umgerechnet ? 'anders' : 'gleich', 'treiber', weg === 'asio' ? t('ASIO-Treiber') : 'WASAPI', f ? h(`${gr ? khz(gr) : ''}${format ? ` · ${format}` : ''}${f.umgerechnet ? ` · ${t('fest, umgerechnet')}` : ''}${ms ? ` · ${ms}` : ''}`) : t('bereit')));
+    sw.push(stufe('gleich', 'treiber', t('Wandler'), h(g?.ausgang ? treiberName(g) : geraetName(g, false))));
+    const urteil = !f ? `<div class="sw-urteil ruhe">${ic('schild', 18)}<div><b>${t('Noch nichts abgespielt')}</b><small>${t('Sobald ein Titel läuft, zeigt die Kette, was mit dem Signal passiert.')}</small></div></div>`
+      : bw.stufe === 'bitgenau' ? `<div class="sw-urteil gut">${ic('schild', 18)}<div><b>${t('Bitgenau')}</b><small>${t('Jedes Sample kommt so am Wandler an, wie es in der Datei steht.')}</small></div></div>`
+      : bw.stufe === 'transparent' ? `<div class="sw-urteil leise">${ic('schild', 18)}<div><b>${t('Klanglich unverändert, nicht bitgenau')}</b><small>${h(bw.grund || '')}</small></div></div>`
+      : `<div class="sw-urteil">${ic('engine', 18)}<div><b>${t('Verändert')}</b><small>${h(bw.grund || '')} · ${t('Für bitgenau: Angleich und Effekte aus, Lautstärke 100 %, Exklusiv oder ASIO.')}</small></div></div>`;
     b.innerHTML = `
       <div class="aus-kopf"><div class="aus-wort ${kopf[0]}">${kopf[1]}</div><div class="aus-kopf-tx"><b>${kopf[2]}</b><span>${kopf[3]}</span></div><span class="aus-status ${status.klasse}" title="${h(bw.grund || '')}"><i></i>${status.text}</span></div>
-      <div class="aus-kette">
-        ${st('datei', t('Datei'), ic('datei'), codec || (f ? 'PCM' : '—'), f ? `${f.bits} Bit · ${khz(f.rate)}` : '', f ? kanalText(f.kanaele) : t('noch nichts abgespielt'))}${ver('v1')}
-        ${st('engine', 'Engine', ic('engine'), 'Amberwave', engineWert, engineText, genau && format ? `data-nach=" → ${h(format)}"` : '')}${ver('v2', f ? format : '—')}
-        ${treiber}${ver('v3')}
-        ${ausgang}
-      </div>
+      ${urteil}<ol class="sw">${sw.join('')}</ol>
       <div class="aus-leiste">${umweg}<div class="aus-werte">
         <div><small>${t('Abtastrate')}</small><b>${gr ? khz(gr) : '—'}</b><span>${!f ? '&nbsp;' : f.umgerechnet ? t('fest, umgerechnet') : weg === 'geteilt' ? t('Mischrate von Windows') : t('folgt der Datei')}</span></div>
         <div><small>${t('Format am Gerät')}</small><b>${f ? h(format || '—') : '—'}</b><span>${f ? `${kanalText(f.aus_kanaele)}${f.geraet_kanaele > f.aus_kanaele ? ` ${t('von {kanaele}', { kanaele: kanalText(f.geraet_kanaele) })}` : ''}` : '&nbsp;'}</span></div>
@@ -865,7 +910,8 @@ function ausgabeZeichnen(app, inhalt, signal) {
           ${name}<span class="aus-marken"><span class="aus-marke asio">ASIO</span><span class="aus-marke gut">${t('bitgenau')}</span></span>${werkzeug}
           ${nativ.ausgaengeLesen ? `<button type="button" class="btn btn-zweit btn-klein aus-routing" data-routing><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>${t('Ausgänge & Lautsprecher …')}</button>` : ''}
         </div>
-        <div class="aus-busse">${busse}</div></div>`;
+        <div class="aus-busse">${busse}</div>
+        ${kanalInfo[tk.treiber] ? `<div class="aus-frei"><span>${t('{frei} von {gesamt} Kanälen frei', { frei: kanalInfo[tk.treiber].gesamt - kanalInfo[tk.treiber].belegt, gesamt: kanalInfo[tk.treiber].gesamt })}</span>${nativ.ausgaengeLesen ? `<button type="button" class="aus-mini" data-routing>${t('+ Ausgang anlegen')}</button>` : ''}<a href="/einstellungen/lautsprecher" data-link class="aus-mini">${t('Lautsprecher & Belegung')}</a></div>` : ''}</div>`;
     };
     const asioAlle = alle.filter((g) => istAsioId(g.id) && sichtbar(g));
     const gruppen = [];
@@ -962,6 +1008,13 @@ function ausgabeZeichnen(app, inhalt, signal) {
   aufschlag.addEventListener('change', () => speichern({ aufschlag: Number(aufschlag.value) }));
   $('[data-n-asio]').addEventListener('click', () => nativ.senden({ c: 'asio_einstellungen' }));
   pl.audio.addEventListener('nativformat', () => { buehne(); zeitleiste(); }, { signal });
+  $('[data-buehne]').addEventListener('click', async (e) => {
+    const k = e.target.closest('[data-sw]');
+    if (!k) return;
+    if (k.dataset.sw === 'angleich') { const an = pl.einst.lautheit === 'aus'; await pl.lautheitSetzen({ lautheit: an ? 'auto' : 'aus' }); toast(an ? t('Lautstärke-Angleich an') : t('Lautstärke-Angleich aus')); }
+    if (k.dataset.sw === 'rack') { await pl.bypassSetzen(!pl.bypass); toast(pl.bypass ? t('Effekte überbrückt') : t('Effekte wieder an')); }
+    buehne();
+  });
   const auffrischen = setInterval(() => { if (!inhalt.isConnected) { clearInterval(auffrischen); return; } buehne(); }, 2000);
   signal?.addEventListener('abort', () => clearInterval(auffrischen));
 
@@ -974,10 +1027,109 @@ function ausgabeZeichnen(app, inhalt, signal) {
     // ASIO zuerst (Ausgänge eines Treibers in ihrer Reihenfolge), dann Windows-Standard, dann nach Name
     geraete.sort((a, b) => (istAsioId(b.id) - istAsioId(a.id)) || (a.treiber && a.treiber === b.treiber ? 0 : (b.standard - a.standard) || treiberName(a).localeCompare(treiberName(b), locale)));
     reglerZeigen(); liste(); buehne();
+    // Kanäle je ASIO-Treiber: wie viele es gibt und wie viele die Ausgänge belegen
+    if (nativ.ausgaengeLesen) {
+      for (const tr of new Set(geraete.filter((x) => x.treiber).map((x) => x.treiber))) {
+        nativ.ausgaengeLesen(tr).then((r) => {
+          if (!r) return;
+          const belegt = new Set((r.ausgaenge || []).flatMap((a) => (a.art === 'kh' ? a.kh?.karte : a.karte) || []));
+          kanalInfo[tr] = { gesamt: (r.namen || []).length || belegt.size, belegt: belegt.size };
+          if (inhalt.isConnected) liste();
+        }).catch(() => {});
+      }
+    }
   }).catch(() => { $('[data-geraete]').innerHTML = `<p class="einst-karten-hinweis">${t('Geräteliste nicht verfügbar.')}</p>`; });
   buehne(); zeitleiste();
   neuLaden();
-  vstKarte(inhalt, signal);
+}
+
+// ---------- Lautsprecher & Raum: jeder ASIO-Ausgang mit Aufstellung, Kanälen, Abständen, Sub – und die Belegung des Geräts ----------
+let lsWahl = '';
+async function lautsprecherZeichnen(app, inhalt, signal) {
+  if (!nativ?.geraete || !nativ.ausgaengeLesen) {
+    inhalt.innerHTML = karte('', `<p class="einst-leer">${icon('computer', 22)}${t('Lautsprecher und Ausgänge richtest du im Amberwave Windows Client ein (neueste Version).')}</p>`);
+    return;
+  }
+  const pl = app.player;
+  const [geraete, wahl] = await Promise.all([nativ.geraete().catch(() => []), nativ.ausgabeLesen().catch(() => ({}))]);
+  if (signal?.aborted) return;
+  const busse = (geraete || []).filter((g) => g.ausgang && g.treiber);
+  if (!busse.length) {
+    inhalt.innerHTML = karte('', `<p class="einst-leer">${icon('anlage', 22)}${t('Abstände, Pegel, Subwoofer und Kopfhörer-Klang gibt es für Ausgänge an einem ASIO-Gerät. Unter „Ausgabe“ ein ASIO-Interface wählen – dann lassen sich dort Ausgänge anlegen.')}</p>`)
+      + quer('ausgabe', t('Zur <b>Ausgabe</b>'), 'geraet');
+    return;
+  }
+  if (!busse.some((g) => g.id === lsWahl)) lsWahl = busse.some((g) => g.id === wahl?.geraet) ? wahl.geraet : busse[0].id;
+  const gw = busse.find((g) => g.id === lsWahl);
+  const treiber = gw.treiber;
+  const r = await nativ.ausgaengeLesen(treiber).catch(() => null);
+  if (signal?.aborted) return;
+  const alle = r?.ausgaenge || [];
+  const busId = gw.id.split('#')[1];
+  const a = alle.find((x) => x.id === busId) || gw.ausgang;
+  const namen = r?.namen || [];
+  const kanalName = (i) => (i == null || i < 0 ? '–' : namen[i] || t('Ausgang {n}', { n: i + 1 }));
+  const meter = (m) => (region?.einheiten === 'imperial' ? `${zahl(Math.round(m / 0.3048 * 10) / 10)} ft` : `${zahl(Math.round(m * 100) / 100)} m`);
+  const ms = (x) => `${zahl(Math.round(x * 10) / 10)} ms`;
+  const fenster = () => ausgaengeFenster({ treiber, name: treiberName(gw), aktiv: busId, player: pl, nachher: () => { pl?.ausgangBassLaden?.(); neuLaden(); } });
+  const neuLaden = () => app.navigieren('/einstellungen/lautsprecher', false, true);
+
+  // Reiter: alle ASIO-Ausgänge aller Geräte
+  const reiter = `<div class="ls-reiter" role="tablist">${busse.map((g) => `<button type="button" role="tab" class="ls-reiter-k${g.id === lsWahl ? ' an' : ''}" data-ls="${h(g.id)}" aria-selected="${g.id === lsWahl}">
+      <span class="ls-reiter-sym">${symbolSvg(symbolVon(g.ausgang), 20)}</span><span><small>${h(treiberName(g))}</small><b>${h(ausgangName(g.ausgang))}</b><span>${h(layoutKurz(g.ausgang))}${g.id === wahl?.geraet ? ` · <em>${t('spielt')}</em>` : ''}</span></span></button>`).join('')}</div>`;
+
+  let karten = '';
+  if (a.art === 'kh') {
+    const kh = { balance: 0, crossfeed: 'aus', pegel: 0, karte: a.karte || [0, 1], ...(a.kh || {}) };
+    const cf = { aus: t('Aus'), leicht: t('Leicht'), mittel: t('Mittel'), stark: t('Stark') }[kh.crossfeed] || kh.crossfeed;
+    karten = karte(t('Kopfhörer'), `<p class="einst-karten-hinweis">${t('Keine Aufstellung, Abstände oder Sub – beim Kopfhörer sitzt der Schall am Ohr.')}</p>
+      ${zeile('kh_kanal', t('Kanäle'), h(`${t('Links')}: ${kanalName(kh.karte[0])} · ${t('Rechts')}: ${kanalName(kh.karte[1])}`), '')}
+      ${zeile('kh_balance', t('Balance'), '', `<span class="einst-wert">${kh.balance === 0 ? t('Mitte') : kh.balance < 0 ? t('{n} % links', { n: -kh.balance }) : t('{n} % rechts', { n: kh.balance })}</span>`)}
+      ${zeile('kh_crossfeed', t('Crossfeed'), t('Mischt etwas vom anderen Kanal dazu – Stereo klingt weniger „im Kopf“.'), `<span class="einst-wert">${h(cf)}</span>`)}
+      ${zeile('kh_pegel', t('Fester Pegel'), t('Absenken für empfindliche Kopfhörer – der Lautstärkeregler hat dann mehr Weg.'), `<span class="einst-wert">${zahl(kh.pegel || 0)} dB</span>`)}`,
+      `<button type="button" class="btn btn-klein" data-ls-bearbeiten>${t('Bearbeiten …')}</button>`);
+  } else {
+    const ls = lsVon(a);
+    const dist = { L: 2.5, R: 2.5, C: 2.5, LFE: 2.5, Ls: 2.5, Rs: 2.5, ...(a.dist || {}) };
+    const pegel = { ...(a.pegel || {}) };
+    const weit = Math.max(...ls.map((k) => dist[k]));
+    const delay = (k) => (a.delay_hand?.[k] != null ? a.delay_hand[k] : (weit - dist[k]) / 343 * 1000);
+    const nummern = Object.fromEntries(ls.map((k, i) => [k, (a.karte?.[i] ?? -1) + 1 || '–']));
+    const balken = ls.map((k) => {
+      const lauf = dist[k] / 343 * 1000, d = delay(k), ges = Math.max(...ls.map((x) => dist[x] / 343 * 1000 + delay(x))) || 1;
+      return `<div class="ls-b"><span>${h(k)}</span><div class="ls-b-bahn"><i class="d" style="width:${(d / ges * 100).toFixed(1)}%"></i><i class="l" style="width:${(lauf / ges * 100).toFixed(1)}%"></i></div><small>${ms(d)} + ${ms(lauf)}</small></div>`;
+    }).join('');
+    karten = karte(t('Aufstellung'), `<div class="ls-oben"><div class="ls-raum">${raumSvg(a.layout, { sub: !!a.sub, w: 260, h: 200, nummern, gross: true })}</div>
+        <div class="ls-rechts"><div class="ls-aufst"><b>${h(layoutKurz(a))}</b><span>${h(ausgangName(a))} · ${h(treiberName(gw))}</span></div>
+        <p class="ls-hinw">${t('Grau = Delay, Farbe = Laufzeit durch den Raum – enden alle Balken gleich, kommt alles gleichzeitig an.')}</p>${balken}</div></div>`,
+      `<button type="button" class="btn btn-klein" data-ls-bearbeiten>${t('Assistent & Bearbeiten …')}</button>`)
+      + karte(t('Lautsprecher'), `<div class="ls-tab-kopf"><span>${t('Lautsprecher')}</span><span>${t('Kanal am Gerät')}</span><span>${t('Abstand')}</span><span>${t('Pegel')}</span><span>${t('Delay')}</span><span></span></div>
+        ${ls.map((k, i) => `<div class="ls-zeile" data-k="ls-${h(k)}"><b title="${h(lsName(a.layout, k))}">${h(k)}</b><span class="ls-kanal">${h(kanalName(a.karte?.[i]))}</span><span>${meter(dist[k])}</span><span>${zahl(pegel[k] || 0)} dB</span><span>${ms(delay(k))}${a.delay_hand?.[k] != null ? ' ↺' : ''}</span>
+          ${nativ.testton ? `<button type="button" class="btn btn-zweit btn-klein" data-testton="${a.karte?.[i] ?? ''}">${t('Testton')}</button>` : '<span></span>'}</div>`).join('')}
+        <p class="einst-fuss">${t('Testton: rosa Rauschen, −20 dBFS, 2 s, nur auf diesem Lautsprecher. Delay ergibt sich aus den Abständen; ↺ = von Hand verstellt.')}</p>`)
+      + (a.sub || a.layout === '51' ? karte(t('Bassmanagement'), `
+        ${zeile('sub', t('Bass auf den Subwoofer'), t('Unter der Trennfrequenz geht der Bass aller Kanäle auf den Sub.'), `<span class="einst-wert">${a.sub ? t('an') : t('aus')}</span>`)}
+        ${zeile('trenn', t('Trennfrequenz'), t('Lässt sich auch live im Space-Menü des Players ändern, solange dieser Ausgang spielt.'), `<span class="einst-wert">${zahl(a.trenn || 80)} Hz</span>`)}
+        ${zeile('phase', t('Phase Subwoofer'), t('Am Hörplatz umschalten: wo der Bass an der Trennfrequenz voller klingt, ist richtig.'), `<span class="einst-wert">${a.phase ? '180°' : '0°'}</span>`)}`) : '');
+  }
+  // Belegung aller Kanäle des Geräts
+  const wer = {};
+  alle.forEach((x, i) => (((x.art === 'kh' ? x.kh?.karte : x.karte) || []).forEach((c, j) => { if (c >= 0) wer[c] = { i, x, k: x.art === 'kh' ? ['L', 'R'][j] : lsVon(x)[j] }; })));
+  const zahlK = Math.max(namen.length, ...Object.keys(wer).map((c) => Number(c) + 1), 0);
+  const belegung = zahlK ? karte(t('Belegung: {name}', { name: treiberName(gw) }), `<p class="einst-karten-hinweis">${t('Alle Kanäle des Geräts – welcher Amberwave-Ausgang welchen benutzt.')}</p>
+      <div class="bel">${Array.from({ length: zahlK }, (_, c) => { const w = wer[c]; return `<span class="bel-k${w ? ` b${w.i % 4}` : ''}${w && w.x.id === busId ? ' bel-akt' : ''}" title="${h(w ? `${ausgangName(w.x)} · ${w.k}` : t('frei'))}"><small>${h(kanalName(c))}</small><b>${w ? h(w.k) : '–'}</b></span>`; }).join('')}</div>
+      <div class="bel-leg">${alle.map((x, i) => `<span><i class="b${i % 4}"></i>${h(ausgangName(x))} (${h(layoutKurz(x))})</span>`).join('')}<span><i></i>${t('frei')}</span></div>`,
+    `<button type="button" class="btn btn-zweit btn-klein" data-ls-bearbeiten>${t('+ Ausgang anlegen')}</button>`) : '';
+
+  inhalt.innerHTML = reiter + karten + belegung + quer('ausgabe', t('<b>Ausgabe</b>: Gerät, Modus, Abtastrate und Signalweg'), 'geraet');
+  inhalt.querySelectorAll('[data-ls]').forEach((b) => b.addEventListener('click', () => { lsWahl = b.dataset.ls; neuLaden(); }));
+  inhalt.querySelectorAll('[data-ls-bearbeiten]').forEach((b) => b.addEventListener('click', fenster));
+  inhalt.querySelectorAll('[data-testton]').forEach((b) => b.addEventListener('click', async () => {
+    if (b.dataset.testton === '') return;
+    b.disabled = true;
+    await nativ.testton(treiber, Number(b.dataset.testton)).catch(() => null);
+    setTimeout(() => { b.disabled = false; }, 2000);
+  }));
 }
 
 // ---------- Server ----------
@@ -988,9 +1140,27 @@ async function serverLaden(signal) {
 
 async function bibliothekZeichnen(app, inhalt, signal) {
   await serverLaden(signal);
-  inhalt.innerHTML = serverKarten('bibliothek') + '<div class="einst-karte einst-frei" data-k="lautheit_analyse" data-lh><div class="lade"></div></div>';
+  inhalt.innerHTML = serverKarten('bibliothek') + quer('lautheit', t('<b>Lautheitsanalyse</b> · misst jede Datei nach EBU R128'), 'alle');
   serverVerbinden(app, inhalt);
+}
+
+async function lautheitZeichnen(app, inhalt, signal) {
+  inhalt.innerHTML = '<div class="einst-karte einst-frei" data-k="lautheit_analyse" data-lh><div class="lade"></div></div>'
+    + quer('wiedergabe', t('Wie laut abgespielt wird, stellt jedes Gerät selbst ein: <b>Wiedergabe › Lautstärke angleichen</b>'), 'geraet');
   lautheitPanel(inhalt.querySelector('[data-lh]'), signal);
+}
+
+async function regionZeichnen(app, inhalt, signal) {
+  inhalt.innerHTML = '<div class="einst-karte einst-frei" data-k="region" data-region><div class="lade"></div></div>'
+    + quer('konto', t('Deine eigene Sprache: <b>Mein Konto › Sprache</b>'), 'konto');
+  regionKarte(inhalt.querySelector('[data-region]'), signal);
+}
+
+function pluginsZeichnen(app, inhalt, signal) {
+  if (!nativ) { inhalt.innerHTML = karte('', `<p class="einst-leer">${icon('computer', 22)}${t('Plug-ins gibt es nur im Amberwave Windows Client.')}</p>`); return; }
+  if (!nativ.vst) { inhalt.innerHTML = karte('', `<p class="einst-leer">${icon('computer', 22)}${t('Dafür braucht es den neuesten Amberwave Windows Client.')}</p>`); return; }
+  inhalt.innerHTML = '<div data-k="vst"></div>';
+  vstKarte(inhalt, signal);
 }
 
 async function zugangZeichnen(app, inhalt, signal) {
@@ -1010,7 +1180,7 @@ async function downloadsZeichnen(app, inhalt, signal) {
 }
 
 async function raeumeZeichnen(app, inhalt, signal) {
-  inhalt.innerHTML = '<div class="einst-karte einst-frei" data-k="raeume" data-raeume><div class="lade"></div></div>';
+  inhalt.innerHTML = '<div class="einst-karte einst-frei" data-k="raeume" data-raeume><div class="lade"></div></div>' + quer('wiedergabe', t('Einschalten tut jedes Gerät selbst: <b>Wiedergabe › Raumklang und Effekte</b>'), 'geraet');
   raeumePanel(inhalt.querySelector('[data-raeume]'), signal);
 }
 
@@ -1028,12 +1198,11 @@ async function systemZeichnen(app, inhalt, signal) {
   };
   inhalt.innerHTML = `
     <div class="einst-teil"><span>${t('Version {version}', { version: h(s.version) })}</span></div>
-    <div class="einst-karte einst-frei" data-k="region" data-region><div class="lade"></div></div>
     ${karte(t('Läuft als'), `<div class="einst-zeile" data-k="benutzer"><div class="einst-text"><div class="einst-name">${h(b.name)} (${b.uid}) · ${t('Gruppe {gruppe}', { gruppe: h(b.gruppe) })} (${b.gid})</div>
       <p>${t('Quelle: {quelle}', { quelle: h(b.quelle) })}. ${t('Amberwave läuft nie als root.')}</p>${b.hinweis ? `<p>${h(b.hinweis)}</p>` : ''}</div></div>`)}
     ${karte(t('Ordner'), s.ordner.map(ordnerZeile).join('') + `<p class="einst-fuss">${t('Ändern: in der <code>.env</code> <code>APPDATA_PFAD</code> (ein Ordner für Datenbank, App-Daten und Sicherungen) und bei Bedarf <code>SICHERUNG_PFAD</code> auf ein anderes Laufwerk setzen. Eigene Variablen wie <code>CACHE_PFAD</code> haben Vorrang. Bestehende Ordner umziehen: <code>scripts/pfade-migrieren.sh</code>.')}</p>`)}
     ${karte(t('Server'), s.server.map((x) => `<div class="einst-zeile" data-k="server-${h(x.name)}"><div class="einst-text"><div class="einst-name">${h(x.name)}: ${h(x.wert)}</div><p>${t('Quelle: {quelle}', { quelle: h(x.quelle) })}</p></div></div>`).join(''))}`;
-  regionKarte(inhalt.querySelector('[data-region]'), signal);
+  datenbankKarte(inhalt, signal);
 }
 
 async function sicherungZeichnen(app, inhalt, signal) {
@@ -1145,7 +1314,8 @@ async function serverBereichZeichnen(app, inhalt, bereich, signal) {
   await serverLaden(signal);
   inhalt.innerHTML = serverKarten(bereich);
   serverVerbinden(app, inhalt);
-  if (bereich === 'dienste') { datenbankKarte(inhalt, signal); anfragenKarte(inhalt, signal); }
+  if (bereich === 'dienste') anfragenKarte(inhalt, signal);
+  if (bereich === 'offline' && offlineAn()) inhalt.insertAdjacentHTML('beforeend', quer('speichern', t('Was <b>dieses Gerät</b> speichert: Dieses Gerät › Offline'), 'geraet'));
 }
 
 // Datenbank & Schlüssel: woher die Zugangsdaten kommen, Anzeige (nach Passwort-Bestätigung) und Ändern des Datenbank-Passworts
@@ -1223,7 +1393,7 @@ function kopfChips(id) {
 
 // ---------- Suche ----------
 function suchIndex(admin, appOs = false) {
-  const liste = SUCHE_PERSOENLICH.filter(([b]) => (b !== 'ausgabe' || nativ) && (admin || bereichVon(b).gruppe !== 'server') && (!bereichVon(b).nurOs || appOs) && (!bereichVon(b).nurOffline || offlineAn()))
+  const liste = SUCHE_PERSOENLICH.filter(([b]) => (!bereichVon(b).nurNativ || nativ) && (admin || !istServer(bereichVon(b))) && (!bereichVon(b).nurOs || appOs) && (!bereichVon(b).nurOffline || offlineAn()))
     .map(([b, k, t, w]) => ({ b, k, t, w: `${t} ${w}`.toLowerCase() }));
   if (admin) for (const f of Object.values(FELD)) liste.push({ b: f.bereich, k: f.k, t: f.name, w: `${f.name} ${f.hinweis || ''} ${f.k.replace(/_/g, ' ')}`.toLowerCase() });
   return liste;
@@ -1241,7 +1411,7 @@ function sucheVerbinden(app, wurzel, admin) {
     const woerter = q.split(/\s+/);
     const funde = index.filter((x) => woerter.every((w) => x.w.includes(w) || bereichVon(x.b).titel.toLowerCase().includes(w))).slice(0, 14);
     box.innerHTML = funde.length
-      ? funde.map((f, i) => `<button type="button" class="einst-treffer-zeile" data-i="${i}"><span>${h(f.t)}</span><small>${h(bereichVon(f.b).titel)}</small></button>`).join('')
+      ? funde.map((f, i) => { const bb = bereichVon(f.b), gg = gruppeVon(bb.gruppe); return `<button type="button" class="einst-treffer-zeile" data-i="${i}"><span>${h(f.t)}</span>${scopeChip(gg.scope)}<small>${h(`${gg.server ? t('Server') + ' › ' : ''}${gg.titel} › ${bb.titel}`)}</small></button>`; }).join('')
       : `<p class="einst-leer-treffer">${t('Nichts gefunden.')}</p>`;
     box.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => {
       const f = funde[Number(b.dataset.i)];
@@ -1271,35 +1441,117 @@ function zuZeileSpringen(inhalt) {
 }
 
 // ---------- Ansicht ----------
+const SCOPE = { geraet: t('nur dieses Gerät'), konto: t('dein Konto'), alle: t('für alle') };
+const SCOPE_ICON = { geraet: 'computer', konto: 'profil', alle: 'anlage' };
+const scopeChip = (s) => `<span class="einst-scope ${s}">${icon(SCOPE_ICON[s], 12)}${SCOPE[s]}</span>`;
+/** Querverweis zu einer zusammengehörigen Stelle auf einer anderen Ebene */
+const quer = (ziel, html, scope) => `<a href="/einstellungen/${ziel}" data-link class="einst-quer">${icon('rechts', 15)}<span>${html}</span>${scope ? scopeChip(scope) : ''}</a>`;
+
+/** Kurzstatus je Gruppe für die Startseite */
+async function startStatus(app, admin, signal) {
+  const pl = app.player;
+  const st = { hier: [], konto: [], bibliothek: [], hoeren: [], zugang: [], system: [] };
+  st.hier.push([pl.einst.lautheit === 'aus' ? t('Lautstärke angleichen aus') : t('Lautstärke angleichen an'), true]);
+  const f = pl.audio?.format;
+  if (nativ && f?.geraet) st.hier.push([t('Ausgabe: {name}', { name: f.geraet.replace(/^ASIO · /, '') }), true]);
+  else st.hier.push([t('Zuhause: {q}', { q: (QUALITAETEN.find(([w]) => w === pl.einst.qualitaet_heim) || [, t('Automatisch')])[1] }), true]);
+  const u = app.ich.user;
+  st.konto.push([`${u.vorname || ''} ${u.nachname || ''}`.trim() || u.benutzername, true]);
+  if (!admin) return st;
+  const [, ue, si] = await Promise.all([serverLaden(signal).catch(() => null), api.get('/admin/uebersicht', { signal }).catch(() => null), api.get('/admin/sicherungen', { signal }).catch(() => null)]);
+  const e = serverStand?.einstellungen || {};
+  const std = Number(e.scan_auto_stunden?.wert || 0);
+  st.bibliothek.push([std ? t('Einlesen alle {n} Std.', { n: std }) : t('Einlesen nur von Hand'), true]);
+  if (ue?.pflege?.anteile?.lautheit !== undefined) st.bibliothek.push([t('Lautheit {n} % gemessen', { n: zahl(ue.pflege.anteile.lautheit) }), ue.pflege.anteile.lautheit >= 90]);
+  st.bibliothek.push([e.usenet_aktiv?.wert === '1' ? t('Usenet an') : t('Usenet aus'), true]);
+  const oq = (offlineStufen?.() || []).find?.((x) => x[0] === e.offline_qualitaet?.wert);
+  st.hoeren.push([t('Offline bis {q}', { q: oq ? oq[1] : (e.offline_qualitaet?.wert || t('Standard')) }), true]);
+  st.hoeren.push([e.downloads_erlaubt?.wert === '1' ? t('Alle dürfen Dateien laden') : t('Dateien laden nur einzeln erlaubt'), true]);
+  st.zugang.push([ue?.mail_eingerichtet ? t('E-Mail eingerichtet') : t('E-Mail nicht eingerichtet'), !!ue?.mail_eingerichtet]);
+  const letzte = si?.liste?.[0];
+  st.system.push([letzte ? t('Letzte Sicherung {zeit}', { zeit: datumZeit(letzte.zeit) }) : t('Noch keine Sicherung'), !!letzte]);
+  if (ue?.update) st.system.push([t('Update auf {version} verfügbar', { version: ue.update.version }), false]);
+  return st;
+}
+
+function geaendertZahl() {
+  return Object.entries(serverStand?.einstellungen || {}).filter(([k, x]) => x.quelle === 'db' && FELD[k]).length;
+}
+
+async function startZeichnen(app, ziel, admin, sichtbar, signal) {
+  ziel.innerHTML = `<div class="einst-start">
+    <h1>${t('Einstellungen')}</h1><p class="einst-start-text">${admin ? t('Drei Ebenen: was nur für dieses Gerät gilt, für dein Konto – und als Admin für alle.') : t('Was nur für dieses Gerät gilt und was für dein Konto.')}</p>
+    <div class="einst-suche einst-suche-gross">${icon('suche', 20)}<input type="search" data-einst-suche placeholder="${h(t('Einstellung suchen … z. B. „lufs“, „tunnel“, „sprache“'))}" aria-label="${h(t('Einstellung suchen'))}" autocomplete="off" enterkeyhint="search"></div>
+    <div class="einst-treffer" data-einst-treffer hidden></div>
+    <div data-einst-nav><div class="lade"></div></div></div>`;
+  sucheVerbinden(app, ziel, admin);
+  const st = await startStatus(app, admin, signal);
+  if (signal?.aborted) return;
+  const kachel = (g) => {
+    const bs = sichtbar.filter((x) => x.gruppe === g.id && !x.versteckt);
+    if (!bs.length) return '';
+    const unter = g.id === 'hier' ? geraetBeschreibung(app) : g.text || '';
+    return `<a href="/einstellungen/${bs[0].id}" data-link class="einst-kachel">
+      <span class="einst-kachel-kopf"><span class="einst-kachel-ico">${icon(g.icon, 18)}</span><b>${h(g.titel)}</b>${scopeChip(g.scope)}</span>
+      ${unter ? `<small>${h(unter)}</small>` : ''}
+      <span class="einst-kachel-status">${(st[g.id] || []).map(([tx, gut]) => `<span><i class="${gut ? '' : 'warn'}"></i>${h(tx)}</span>`).join('')}</span>
+      ${bs.length > 1 ? `<span class="einst-kachel-punkte">${bs.map((x) => h(x.titel)).join(' · ')}</span>` : ''}</a>`;
+  };
+  const n = admin ? geaendertZahl() : 0;
+  ziel.querySelector('[data-einst-nav]').innerHTML = `
+    <div class="einst-kacheln">${GRUPPEN.filter((g) => !g.server).map(kachel).join('')}</div>
+    ${admin ? `<div class="einst-teil">${icon('anlage', 14)}<span>${t('Server · für alle')}</span></div><div class="einst-kacheln">${GRUPPEN.filter((g) => g.server).map(kachel).join('')}</div>` : ''}
+    ${n ? `<a href="/einstellungen/geaendert" data-link class="einst-abweichend"><span class="einst-kachel-ico">${icon('regler', 18)}</span><div><b>${tn(n, '1 Server-Einstellung weicht vom Standard ab', '{n} Server-Einstellungen weichen vom Standard ab')}</b><small>${t('Alles, was in der App festgelegt wurde – mit „Standard“ einzeln zurücksetzen.')}</small></div>${icon('rechts', 18)}</a>` : ''}`;
+}
+
+/** Server-Einstellungen, die in der App festgelegt sind (Quelle db) – je Bereich, mit „Standard“ */
+async function geaendertZeichnen(app, inhalt, signal) {
+  await serverLaden(signal);
+  const nachBereich = {};
+  for (const [k, x] of Object.entries(serverStand?.einstellungen || {})) if (x.quelle === 'db' && FELD[k]) (nachBereich[FELD[k].bereich] ||= []).push(FELD[k]);
+  const bs = BEREICHE.filter((b) => nachBereich[b.id]);
+  inhalt.innerHTML = bs.length ? bs.map((b) => karte(`${gruppeVon(b.gruppe).titel} › ${b.titel}`, nachBereich[b.id].map(serverFeld).join(''), `<a href="/einstellungen/${b.id}" data-link class="einst-karte-link">${t('Zum Bereich')} ${icon('rechts', 14)}</a>`)).join('')
+    : karte('', `<p class="einst-leer">${icon('haken', 20)}${t('Nichts verstellt – überall gilt der Standard oder die .env.')}</p>`);
+  serverVerbinden(app, inhalt);
+}
+
 export async function einstellungenAnsicht({ app, ziel, param, signal }) {
   const admin = app.ich.user.rolle === 'admin';
-  const sichtbar = BEREICHE.filter((b) => (b.gruppe !== 'server' || admin) && (b.id !== 'ausgabe' || nativ) && (!b.nurOs || app.ich.app.os) && (!b.nurOffline || offlineAn()));
+  const sichtbar = BEREICHE.filter((b) => (!istServer(b) || admin) && (!b.nurNativ || nativ) && (!b.nurOs || app.ich.app.os) && (!b.nurOffline || offlineAn()));
   const gewaehlt = param?.[0] || '';
-  if (gewaehlt && bereichVon(gewaehlt)?.link) { app.navigieren(bereichVon(gewaehlt).link, false, true); return; }
-  const b = bereichVon(gewaehlt) && sichtbar.includes(bereichVon(gewaehlt)) ? bereichVon(gewaehlt) : bereichVon(['persoenlich', 'ausgabe_alt'].includes(gewaehlt) ? 'konto' : 'wiedergabe');
+  if (!gewaehlt) { await startZeichnen(app, ziel, admin, sichtbar, signal); leisteZeichnen(app); return; }
+  const alt = { persoenlich: 'konto', ausgabe_alt: 'ausgabe', dashboard: '' }[gewaehlt];
+  const b = bereichVon(gewaehlt) && sichtbar.includes(bereichVon(gewaehlt)) ? bereichVon(gewaehlt) : bereichVon(alt || 'wiedergabe');
   // Bereich hier nicht verfügbar (z. B. Windows-Ausgabe im Browser, Server-Bereich ohne Admin): Adresse passend zur Seite
-  if (gewaehlt && b.id !== gewaehlt) history.replaceState(history.state, '', '/einstellungen/' + b.id);
-  const punkt = (x) => `<a href="${x.link || `/einstellungen/${x.id}`}" data-link class="einst-punkt" data-b="${x.id}" ${x === b && gewaehlt ? 'aria-current="page"' : x === b ? 'data-standard' : ''}>${icon(x.icon, 18)}<span>${h(x.titel)}</span>${x.zusatz ? `<small>${h(x.zusatz)}</small>` : ''}<i class="einst-pfeil">${icon('rechts', 16)}</i></a>`;
-  const gruppe = (g, titel) => { const xs = sichtbar.filter((x) => x.gruppe === g); return xs.length ? `<div class="einst-gruppe">${titel}</div>${xs.map(punkt).join('')}` : ''; };
-  const text = b.id === 'wiedergabe'
-    ? (app.ich.geraet_name ? t('Gilt nur auf diesem Gerät („{name}“) · wird sofort übernommen.', { name: h(app.ich.geraet_name) }) : t('Gilt nur auf diesem Gerät · wird sofort übernommen.'))
-    : h(b.text) + (SERVER[b.id] ? ' ' + t('Änderungen sammeln sich unten in einer Leiste, bis du speicherst.') : '');
-  ziel.innerHTML = `<div class="einst ${gewaehlt ? 'mit-bereich' : 'ohne-bereich'}">
+  if (b.id !== gewaehlt) history.replaceState(history.state, '', '/einstellungen/' + b.id);
+  const g = gruppeVon(b.gruppe);
+  const punkt = (x) => `<a href="/einstellungen/${x.id}" data-link class="einst-punkt" data-b="${x.id}" ${x === b ? 'aria-current="page"' : ''}>${h(x.titel)}${x.zusatz ? `<small>${h(x.zusatz)}</small>` : ''}<i class="einst-pfeil">${icon('rechts', 16)}</i></a>`;
+  const gruppe = (gr) => {
+    const xs = sichtbar.filter((x) => x.gruppe === gr.id && !x.versteckt);
+    if (!xs.length) return '';
+    if (xs.length === 1) return `<a href="/einstellungen/${xs[0].id}" data-link class="einst-ober einzeln" data-b="${xs[0].id}" ${xs[0] === b ? 'aria-current="page"' : ''}>${icon(gr.icon, 17)}<span>${h(gr.titel)}</span></a>`;
+    const auf = gr.id === b.gruppe || !gr.server;
+    return `<button type="button" class="einst-ober" data-auf aria-expanded="${auf}">${icon(gr.icon, 17)}<span>${h(gr.titel)}</span>${icon('rechts', 15)}</button><div class="einst-unter" ${auf ? '' : 'hidden'}>${xs.map(punkt).join('')}</div>`;
+  };
+  const wann = SERVER[b.id] || b.id === 'geaendert' ? t('Änderungen sammeln sich unten in einer Leiste, bis du speicherst.') : g.scope === 'alle' ? '' : t('Wird sofort übernommen.');
+  const wo = g.scope === 'geraet' ? (app.ich.geraet_name ? t('Gilt nur hier („{name}“).', { name: h(app.ich.geraet_name) }) : t('Gilt nur auf diesem Gerät.')) : g.scope === 'konto' ? t('Gilt überall, wo du angemeldet bist.') : t('Gilt für alle Konten und Geräte.');
+  ziel.innerHTML = `<div class="einst mit-bereich">
     <aside class="einst-seite" aria-label="${h(t('Bereiche der Einstellungen'))}">
-      <h1 class="einst-titel">${t('Einstellungen')}</h1>
+      <a href="/einstellungen" data-link class="einst-titel">${t('Einstellungen')}</a>
       <div class="einst-suche">${icon('suche', 17)}<input type="search" data-einst-suche placeholder="${h(t('Einstellung suchen …'))}" aria-label="${h(t('Einstellung suchen'))}" autocomplete="off" enterkeyhint="search"></div>
       <div class="einst-treffer" data-einst-treffer hidden></div>
-      <nav data-einst-nav>${gruppe('hier', `${t('Dieses Gerät')}<small class="einst-geraet-name">${h(geraetBeschreibung(app))}</small>`)}${gruppe('konto', t('Mein Konto'))}${gruppe('server', t('Server · nur Admins'))}</nav>
+      <nav data-einst-nav>${GRUPPEN.filter((x) => !x.server).map(gruppe).join('')}${admin ? `<div class="einst-gruppe">${t('Server · für alle')}</div>${GRUPPEN.filter((x) => x.server).map(gruppe).join('')}` : ''}</nav>
     </aside>
     <section class="einst-inhalt">
       <a href="/einstellungen" data-link class="einst-zurueck">${icon('zurueckPfeil', 16)} ${t('Einstellungen')}</a>
-      <div class="einst-kopf"><div><h1>${h(b.titel)}</h1><p>${text}</p></div><div class="einst-chips" data-einst-chips></div></div>
+      <div class="einst-kopf"><div><h1>${h(b.titel)}</h1><p>${h(b.text)}</p><div class="einst-kopf-scope">${scopeChip(g.scope)}<span>${wo} ${wann}</span></div></div><div class="einst-chips" data-einst-chips></div></div>
       <div class="einst-karten" data-einst-karten><div class="lade"></div></div>
     </section>
   </div>`;
+  ziel.querySelectorAll('[data-auf]').forEach((k) => k.addEventListener('click', () => { const zu = k.getAttribute('aria-expanded') === 'true'; k.setAttribute('aria-expanded', String(!zu)); k.nextElementSibling.hidden = zu; }));
   sucheVerbinden(app, ziel, admin);
   const inhalt = ziel.querySelector('[data-einst-karten]');
-  const zeichner = { app: appZeichnen, speichern: speichernZeichnen, konto: kontoZeichnen, wiedergabe: wiedergabeZeichnen, ausgabe: ausgabeZeichnen, bibliothek: bibliothekZeichnen, zugang: zugangZeichnen, raeume: raeumeZeichnen, downloads: downloadsZeichnen, heimnetz: heimnetzZeichnen, sicherung: sicherungZeichnen, system: systemZeichnen, geraet: geraetZeichnen, connect: connectZeichnen }[b.id]
+  const zeichner = { app: appZeichnen, speichern: speichernZeichnen, konto: kontoZeichnen, wiedergabe: wiedergabeZeichnen, ausgabe: ausgabeZeichnen, lautsprecher: lautsprecherZeichnen, plugins: pluginsZeichnen, bibliothek: bibliothekZeichnen, lautheit: lautheitZeichnen, region: regionZeichnen, geaendert: geaendertZeichnen, zugang: zugangZeichnen, raeume: raeumeZeichnen, downloads: downloadsZeichnen, heimnetz: heimnetzZeichnen, sicherung: sicherungZeichnen, system: systemZeichnen, geraet: geraetZeichnen, connect: connectZeichnen }[b.id]
     || ((a, i, s) => serverBereichZeichnen(a, i, b.id, s));
   await zeichner(app, inhalt, signal);
   if (signal?.aborted) return;
