@@ -39,21 +39,25 @@ $editionVonTrack = static fn(int $t): ?int => ($id = db_wert('SELECT m.edition_i
 // Bibliothek: CD 1 und CD 2 in zwei Ordnern (CD 2 mit „[Disc 2]“ im Albumtitel), dazu ein zweites Album
 $basis = ['ARTIST' => 'Testband', 'ALBUMARTIST' => 'Testband'];
 foreach (['Song One', 'Song Two', 'Song Three'] as $i => $t) {
-    $datei('Testband/Album (2001)/CD1/0' . ($i + 1) . " - {$t}.flac", $basis + ['ALBUM' => 'Album', 'TITLE' => $t, 'TRACKNUMBER' => (string) ($i + 1), 'DISCNUMBER' => '1', 'DATE' => '2001']);
+    $datei('Testband/Album (2001)/0' . ($i + 1) . " - {$t}.flac", $basis + ['ALBUM' => 'Album', 'TITLE' => $t, 'TRACKNUMBER' => (string) ($i + 1), 'DISCNUMBER' => '1', 'DATE' => '2001']);
 }
 foreach (['Song Four', 'Song Five', 'Song Six', 'Song Two'] as $i => $t) {
-    $datei('Testband/Album (2001)/CD2/0' . ($i + 1) . " - {$t}.flac", $basis + ['ALBUM' => 'Album [Disc 2]', 'TITLE' => $t, 'TRACKNUMBER' => (string) ($i + 1), 'DISCNUMBER' => '2', 'DATE' => '2001'], 6 + $i);
+    $datei('Testband/Album (2001) Bonus/0' . ($i + 1) . " - {$t}.flac", $basis + ['ALBUM' => 'Album [Disc 2]', 'TITLE' => $t, 'TRACKNUMBER' => (string) ($i + 1), 'DISCNUMBER' => '2', 'DATE' => '2001'], 6 + $i);
 }
-$datei('Testband/Album (2001)/Extra/03 - Song Three (alt mix).flac', $basis + ['ALBUM' => 'Album', 'TITLE' => 'Song Three (alt mix)', 'TRACKNUMBER' => '3', 'DISCNUMBER' => '1', 'DATE' => '2001']);
+$datei('Testband/Album (2001) Extra/03 - Song Three (alt mix).flac', $basis + ['ALBUM' => 'Album', 'TITLE' => 'Song Three (alt mix)', 'TRACKNUMBER' => '3', 'DISCNUMBER' => '1', 'DATE' => '2001']);
 foreach (['Other A', 'Other B'] as $i => $t) {
     $datei('Testband/Other (2005)/0' . ($i + 1) . " - {$t}.flac", $basis + ['ALBUM' => 'Other', 'TITLE' => $t, 'TRACKNUMBER' => (string) ($i + 1), 'DATE' => '2005']);
 }
 $scan('voll');
 
-$e1 = $editionVon('Testband/Album (2001)/CD1');
-$e2 = $editionVon('Testband/Album (2001)/CD2');
+$e1 = $editionVon('Testband/Album (2001)');
+$e2 = $editionVon('Testband/Album (2001) Bonus');
 $eo = $editionVon('Testband/Other (2005)');
 $pruef($e1 && $e2 && $eo, "Scan: drei Editionen ({$e1}, {$e2}, {$eo})");
+if (!$e1 || !$e2 || !$eo) {
+    print_r(db_alle('SELECT id, album_id, ordner, quelle FROM editionen'));
+    exit(1);
+}
 $pruef((int) db_wert('SELECT album_id FROM editionen WHERE id = :a', ['a' => $e1]) === (int) db_wert('SELECT album_id FROM editionen WHERE id = :a', ['a' => $e2]),
     'CD 1 und CD 2 sind zwei Editionen desselben Albums');
 
@@ -102,12 +106,12 @@ $vorher = json_encode($titelVon($e1));
 foreach (['neu', 'voll'] as $art) {
     $scan($art);
     $pruef(json_encode($titelVon($e1)) === $vorher, "nach Scan „{$art}“: Ziel-Edition unverändert");
-    $pruef(!db_wert('SELECT 1 FROM editionen WHERE ordner = :o', ['o' => 'Testband/Album (2001)/CD2']), "nach Scan „{$art}“: keine neue Edition für den CD-2-Ordner");
+    $pruef(!db_wert('SELECT 1 FROM editionen WHERE ordner = :o', ['o' => 'Testband/Album (2001) Bonus']), "nach Scan „{$art}“: keine neue Edition für den CD-2-Ordner");
     $pruef((int) db_wert('SELECT COUNT(*) FROM playlist_eintraege WHERE playlist_id = :p', ['p' => $pl]) === 2, "nach Scan „{$art}“: Playlist vollständig");
 }
 
 // Zweite Fassung eines vorhandenen Titels (eigener Ordner „Extra“) → doppelt
-$ex = $editionVon('Testband/Album (2001)/Extra');
+$ex = $editionVon('Testband/Album (2001) Extra');
 $pruef((bool) $ex, 'Extra-Ordner ist eine eigene Edition');
 $planEx = ev_planen($ex, $e1, [], 'nummer');
 $pruef($planEx['zaehler']['doppelt'] === 1, 'Vorschau: „Song Three (alt mix)“ wird zweite Datei von „Song Three“');
@@ -116,7 +120,7 @@ $drei = array_values(array_filter($titelVon($e1), static fn($t) => $t['titel'] =
 $pruef((int) $drei['n'] === 2, '„Song Three“ hat jetzt zwei Dateien');
 $scan('voll');
 $drei = array_values(array_filter($titelVon($e1), static fn($t) => $t['titel'] === 'Song Three'))[0] ?? ['n' => 0];
-$pruef((int) $drei['n'] === 2 && !$editionVon('Testband/Album (2001)/Extra'), 'nach Scan: zwei Dateien, keine Extra-Edition');
+$pruef((int) $drei['n'] === 2 && !$editionVon('Testband/Album (2001) Extra'), 'nach Scan: zwei Dateien, keine Extra-Edition');
 
 // Einzelner Titel in eine Tags-Edition eines anderen Albums: Ziel wird „manuell“, Quelle behält den Rest
 $song1 = (int) $titelVon($e1)[0]['id'];
