@@ -1,7 +1,7 @@
 # Changelog
 
-## 0.9.1-beta.21 – Security and robustness pass
-A review of the whole code base (server, web app, Windows client and engine, Amberwave OS, build pipeline). No feature changes – what you may notice is listed first.
+## 0.9.1-beta.21 – Loudness of new albums, MusicBrainz comparison, security pass
+Freshly imported albums get their loudness values right away (no more full volume, no reload), the MusicBrainz comparison window is redesigned and compares titles more leniently, and the whole code base (server, web app, Windows client and engine, Amberwave OS, build pipeline) went through a security and robustness review. What you may notice is listed first.
 
 **What you may notice**
 - **Freshly imported albums no longer play at full volume, and their loudness values arrive without a reload.** Before, a track that had not been measured yet played without any adjustment, and the player kept that state (and a missing album value) for the whole session – only reloading Amberwave picked up the finished measurement. Now:
