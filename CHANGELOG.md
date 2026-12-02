@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.1-beta.22 – Windows client plays again over direct access
+- **Windows client: no playback since beta.21 when direct access is active.** The new check of what the page may send to the audio engine only accepted track addresses on the configured server address. With direct access on (usually at home), tracks come from the server's direct address instead – those were silently dropped, so nothing played. Stream addresses on the direct address are accepted again: only https, only the stream path, only with the direct-access key, and without passing on the login cookies. Browser, Android and the server were not affected.
+
 ## 0.9.1-beta.21 – Loudness of new albums, MusicBrainz comparison, security pass
 Freshly imported albums get their loudness values right away (no more full volume, no reload), the MusicBrainz comparison window is redesigned and compares titles more leniently, and the whole code base (server, web app, Windows client and engine, Amberwave OS, build pipeline) went through a security and robustness review. What you may notice is listed first.
 

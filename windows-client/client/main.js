@@ -357,6 +357,15 @@ function seitenBefehl(b) {
   return aus;
 }
 
+/** Stream-Adresse über den Direktzugang des Servers: https, nur der Stream-Pfad, mit Direkt-Schlüssel */
+function direktStream(url) {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && !u.username && !u.password && u.searchParams.has('st')
+      && /^\/api\/v1\/(stream\/\d+|connect\/server\/[\w-]+\/stream\/[\w-]+)$/.test(u.pathname);
+  } catch (e) { return false; }
+}
+
 // Befehle in Reihenfolge weitergeben (das Nachschlagen der Cookies ist asynchron)
 let kette = Promise.resolve();
 ipcMain.on('engine-senden', (e, b) => {
@@ -365,9 +374,12 @@ ipcMain.on('engine-senden', (e, b) => {
   if (!befehl) return;
   kette = kette.then(async () => {
     if ((befehl.c === 'laden' || befehl.c === 'vormerken') && befehl.url) {
-      // Titel kommen nur vom eingerichteten Server (dessen Anmeldung bekommt die Engine mit)
-      if (!/^https?:\/\//i.test(befehl.url) || !erlaubt(befehl.url)) return;
-      befehl.kopf = await cookieKopf(befehl.url);
+      // Titel kommen vom eingerichteten Server (dann mit dessen Anmeldung) oder über seinen Direktzugang: der hat eine
+      // eigene Adresse, die der Client nicht kennt – erlaubt sind dort nur Stream-Adressen mit Schlüssel (st=), ohne Cookies
+      if (!/^https?:\/\//i.test(befehl.url)) return;
+      if (erlaubt(befehl.url)) befehl.kopf = await cookieKopf(befehl.url);
+      else if (direktStream(befehl.url)) befehl.kopf = '';
+      else return;
     }
     if (befehl.c === 'pause' || befehl.c === 'stopp') spielt = false;
     if (befehl.c === 'spielen' || befehl.c === 'laden') spielt = true;
