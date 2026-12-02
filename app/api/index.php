@@ -895,6 +895,11 @@ $routen = [
     }],
 
     // Verwaltung (nur Admin)
+    ['POST', '/admin/eingang/gesichtet', function () {
+        api_user(true);
+        require_once __DIR__ . '/../includes/pflege.php';
+        return api_admin_eingang_gesichtet();
+    }],
     ['GET', '/admin/uebersicht', function () {
         api_user(true);
         return api_admin_uebersicht();

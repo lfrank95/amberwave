@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.9.1-beta.24 – MusicBrainz comparison scrolls again
+## 0.9.1-beta.24 – New admin overview, MusicBrainz comparison scrolls again
+- **New admin overview: "what needs doing".** *Admin → Overview* now starts with what is waiting for you – update, registrations, unreadable files – each with a button, or "All good" when nothing is. *Library care* shows open tasks as tiles that lead straight into the filtered list: newly arrived, without MusicBrainz, **looks split** (a tags edition that belongs to another edition of the album, e.g. "[Disc 2]" in its own folder or exactly filling MusicBrainz tracks marked "file missing"), incomplete, several editions, without cover and **lossy only** (albums without FLAC/ALAC – upgrade candidates). A ring shows how well-kept the collection is (matched, with cover, loudness measured). **Newly arrived** lists albums from the latest scans with their state (MusicBrainz, cover, loudness); check them off with *Fits*, match them or merge a split one right there – *Check off all that fit* does it in one go. On the right: what is running (scan, loudness, metadata, downloads) with live progress and *Scan now*, the collection in numbers with a format bar, and accounts with who is listening right now.
+- **Library list: new views** *Newly arrived*, *Looks split* and *Lossy only*; selected new albums can be checked off together, and a split album offers *Merge …* in its detail panel.
 - **MusicBrainz comparison: the track list scrolls.** On desktop, when an album had more tracks than fit in the window, the list in *Compare with MusicBrainz* was cut off and could not be scrolled (since beta.21). It now scrolls inside the window, with the header and buttons staying in place.
 
 ## 0.9.1-beta.23 – Merge editions, own MusicBrainz mirror

@@ -37,6 +37,7 @@ function mb_fehler_umwandeln(callable $fn)
 
 function api_admin_alben(): array
 {
+    require_once __DIR__ . '/pflege.php';
     $p = [];
     $wo = ['1=1'];
     $filter = (string) ($_GET['filter'] ?? 'alle');
@@ -52,6 +53,13 @@ function api_admin_alben(): array
         $wo[] = '(SELECT COUNT(*) FROM editionen e3 WHERE e3.album_id = a.id) > 1';
     } elseif ($filter === 'unvollstaendig') {
         $wo[] = 'e.anzahl_dateien < e.anzahl_tracks';
+    } elseif ($filter === 'neu') {
+        $wo[] = 'a.gesichtet = 0';
+    } elseif ($filter === 'verlustbehaftet') {
+        $wo[] = pflege_sql_verlustbehaftet();
+    } elseif ($filter === 'aufgeteilt') {
+        $geteilt = array_keys(pflege_aufgeteilt());
+        $wo[] = $geteilt ? 'a.id IN (' . implode(',', array_map('intval', $geteilt)) . ')' : '0';
     }
     $q = trim((string) ($_GET['q'] ?? ''));
     if ($q !== '') {
@@ -75,24 +83,26 @@ function api_admin_alben(): array
         'titel' => 'a.titel',
         'jahr' => '(a.erstjahr IS NULL), a.erstjahr, a.titel',
         'neu' => 'a.id DESC',
-        default => "(a.quelle = 'tags') DESC, a.titel",
+        default => $filter === 'neu' ? 'a.id DESC' : "(a.quelle = 'tags') DESC, a.titel",
     };
     $pro = max(1, min(200, api_int('pro_seite', 60)));
     $seite = max(1, api_int('seite', 1));
     $bed = implode(' AND ', $wo);
     $gesamt = (int) db_wert("SELECT COUNT(*) FROM alben a LEFT JOIN editionen e ON e.id = a.anzeige_edition_id WHERE {$bed}", $p);
-    $zeilen = db_alle("SELECT a.id, a.titel, a.credit_id, a.typ, a.erstjahr, a.mbid, a.quelle, a.mb_ohne, a.mb_abgleich_am, e.id AS edition_id, e.cover_datei, e.anzahl_tracks, e.anzahl_dateien,
+    $zeilen = db_alle("SELECT a.id, a.titel, a.credit_id, a.typ, a.erstjahr, a.mbid, a.quelle, a.mb_ohne, a.mb_abgleich_am, a.gesichtet, e.id AS edition_id, e.cover_datei, e.anzahl_tracks, e.anzahl_dateien,
             e.beste_qualitaet, e.ordner, e.quelle AS ed_quelle,
             (SELECT COUNT(*) FROM editionen e3 WHERE e3.album_id = a.id) AS editionen
         FROM alben a LEFT JOIN editionen e ON e.id = a.anzeige_edition_id WHERE {$bed}
         ORDER BY {$reihenfolge} LIMIT {$pro} OFFSET " . (($seite - 1) * $pro), $p);
     $credits = credit_listen(array_column($zeilen, 'credit_id'));
+    $geteilt = pflege_aufgeteilt(array_column($zeilen, 'id'));
     return ['gesamt' => $gesamt, 'seite' => $seite, 'pro_seite' => $pro, 'alben' => array_map(static fn($z) => [
         'id' => (int) $z['id'], 'titel' => $z['titel'], 'kuenstler' => $credits[(int) $z['credit_id']] ?? [], 'typ' => $z['typ'], 'jahr' => $z['erstjahr'] !== null ? (int) $z['erstjahr'] : null,
         'mbid' => $z['mbid'], 'abgeglichen' => $z['ed_quelle'] === 'musicbrainz', 'abgleich_am' => iso($z['mb_abgleich_am']),
         'edition_id' => $z['edition_id'] !== null ? (int) $z['edition_id'] : null, 'cover' => bild_url('cover', $z['cover_datei'], 300),
         'tracks' => (int) $z['anzahl_tracks'], 'dateien' => (int) $z['anzahl_dateien'], 'qualitaet' => $z['beste_qualitaet'], 'ordner' => $z['ordner'],
-        'editionen' => (int) $z['editionen'], 'eigen' => (int) $z['mb_ohne'] === 1,
+        'editionen' => (int) $z['editionen'], 'eigen' => (int) $z['mb_ohne'] === 1, 'neu' => !(int) $z['gesichtet'],
+        'aufgeteilt' => $geteilt[(int) $z['id']] ?? null,
     ], $zeilen), 'zahlen' => [
         'ohne_mb' => (int) db_wert("SELECT COUNT(DISTINCT e.album_id) FROM editionen e JOIN alben a ON a.id = e.album_id WHERE e.quelle = 'tags' AND a.mb_ohne = 0"),
         'eigen' => (int) db_wert('SELECT COUNT(*) FROM alben WHERE mb_ohne = 1'),
@@ -100,6 +110,9 @@ function api_admin_alben(): array
         'ohne_cover' => (int) db_wert("SELECT COUNT(*) FROM alben a JOIN editionen e ON e.id = a.anzeige_edition_id WHERE e.cover_datei = ''"),
         'mehrere' => (int) db_wert('SELECT COUNT(*) FROM alben a WHERE (SELECT COUNT(*) FROM editionen e3 WHERE e3.album_id = a.id) > 1'),
         'unvollstaendig' => (int) db_wert('SELECT COUNT(*) FROM alben a JOIN editionen e ON e.id = a.anzeige_edition_id WHERE e.anzahl_dateien < e.anzahl_tracks'),
+        'neu' => (int) db_wert('SELECT COUNT(*) FROM alben WHERE gesichtet = 0'),
+        'aufgeteilt' => count(pflege_aufgeteilt()),
+        'verlustbehaftet' => (int) db_wert('SELECT COUNT(*) FROM alben a WHERE ' . pflege_sql_verlustbehaftet()),
     ]];
 }
 

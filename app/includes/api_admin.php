@@ -8,6 +8,7 @@ require_once __DIR__ . '/sicherung.php';
 
 function api_admin_uebersicht(): array
 {
+    require_once __DIR__ . '/pflege.php';
     $l = db_zeile('SELECT * FROM scan_laeufe ORDER BY id DESC LIMIT 1');
     return [
         'zahlen' => [
@@ -37,6 +38,8 @@ function api_admin_uebersicht(): array
         'secret_key' => empty(konfig()['app_secret_key_fluechtig']) && konfig()['app_secret_key'] !== '',
         'mail_eingerichtet' => mail_konfiguriert(),
         'proxy' => api_admin_proxy_offen(),
+        'pflege' => pflege_zahlen(),
+        'eingang' => pflege_eingang(5),
     ];
 }
 

@@ -6,6 +6,7 @@
 declare(strict_types=1);
 require_once __DIR__ . '/../app/includes/api.php';
 require_once __DIR__ . '/../app/includes/editionen_verschieben.php';
+require_once __DIR__ . '/../app/includes/pflege.php';
 
 $fehler = 0;
 $pruef = static function (bool $ok, string $text) use (&$fehler): void {
@@ -60,6 +61,16 @@ if (!$e1 || !$e2 || !$eo) {
 }
 $pruef((int) db_wert('SELECT album_id FROM editionen WHERE id = :a', ['a' => $e1]) === (int) db_wert('SELECT album_id FROM editionen WHERE id = :a', ['a' => $e2]),
     'CD 1 und CD 2 sind zwei Editionen desselben Albums');
+
+// Verwaltungsübersicht: neu eingetroffen, aufgeteilt erkannt (Ordner „… Bonus“), nichts verlustbehaftet
+$pz = pflege_zahlen();
+$pruef($pz['neu'] === 2 && count(pflege_eingang(5)) === 2, "Übersicht: 2 Alben neu eingetroffen ({$pz['neu']})");
+$geteilt = pflege_aufgeteilt();
+$albumE1 = (int) db_wert('SELECT album_id FROM editionen WHERE id = :e', ['e' => $e1]);
+$pruef(($geteilt[$albumE1]['von'] ?? 0) === $e2 && $pz['aufgeteilt'] === 1, 'Übersicht: Bonus-Ordner als aufgeteilt erkannt (' . json_encode($geteilt) . ')');
+$pruef($pz['verlustbehaftet'] === 0 && $pz['grad'] !== null, 'Übersicht: nur FLAC → nichts verlustbehaftet, Pflegegrad berechnet');
+db_tun('UPDATE alben SET gesichtet = 1 WHERE id = :a', ['a' => $albumE1]);
+$pruef(pflege_zahlen()['neu'] === 1, 'Übersicht: abgehakt → 1 neu');
 
 // Ziel-Edition hat auf CD 2 schon einen Titel ohne Datei (wie bei MusicBrainz „Datei fehlt“) und einen, der danach fehlen bleibt
 $dt2 = db_einfuegen('INSERT INTO datentraeger (edition_id, pos) VALUES (:e, 2)', ['e' => $e1]);

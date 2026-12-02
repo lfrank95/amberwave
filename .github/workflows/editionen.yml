@@ -6,6 +6,7 @@ on:
     branches: [main]
     paths:
       - 'app/includes/editionen_verschieben.php'
+      - 'app/includes/pflege.php'
       - 'app/includes/scanner.php'
       - 'app/migrations/**'
       - 'tests/editionen_test.php'

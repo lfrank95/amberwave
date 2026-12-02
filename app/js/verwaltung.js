@@ -630,38 +630,184 @@ export const verwaltungsAnsichten = {
   },
 
   async uebersicht({ app, ziel, signal }) {
-    const r = await api.get('/admin/uebersicht', { signal });
+    const usenet = !!app.ich.admin?.usenet;
+    const [r, scan, meta, lh, dl, akt] = await Promise.all([
+      api.get('/admin/uebersicht', { signal }),
+      api.get('/admin/scan', { signal }).catch(() => null),
+      api.get('/admin/metadaten-abgleich', { signal }).catch(() => null),
+      api.get('/admin/lautheit', { signal }).catch(() => null),
+      usenet ? api.get('/admin/downloads', { signal }).catch(() => null) : null,
+      api.get('/admin/aktivitaet', { signal }).catch(() => null),
+    ]);
     const z = r.zahlen;
-    const hinweise = [];
-    if (!r.secret_key) hinweise.push(`<div class="fehler">${t('<b>Kein dauerhafter Schlüssel.</b> Amberwave kann seinen Schlüssel nicht im App-Daten-Ordner ablegen (keine Schreibrechte?). Gespeicherte Passwörter (E-Mail, API-Schlüssel) wären nach einem Neustart unlesbar und Geräte müssten sich neu verbinden – bitte die Rechte des App-Daten-Ordners prüfen oder APP_SECRET_KEY in der .env setzen.')}</div>`);
-    if (!r.musikordner_ok) hinweise.push(`<div class="fehler">${t('Der Musikordner <code>{ordner}</code> ist im Container nicht vorhanden. Bitte <code>MUSIK_PFAD</code> in der .env prüfen.', { ordner: h(r.musikordner) })}</div>`);
-    if (z.konten_wartend) hinweise.push(`<div class="hinweis-box">${tn(z.konten_wartend, '{n} Registrierung wartet auf Freigabe. <a href="/verwaltung/konten" data-link>Jetzt ansehen</a>', '{n} Registrierungen warten auf Freigabe. <a href="/verwaltung/konten" data-link>Jetzt ansehen</a>')}</div>`);
-    if (r.update) hinweise.push(`<div class="hinweis-box">${t('<b>Neue Version {version} verfügbar.</b>', { version: h(r.update.version) })} ${r.update.url ? `<a href="${h(r.update.url)}" target="_blank" rel="noopener">${t('Was ist neu?')}</a> · ` : ''}${r.windows || r.os ? `<button type="button" class="btn btn-klein" data-win-update style="margin-left:6px">${icon('download', 16)}<span>${t('Update installieren')}</span></button>` : r.image ? t('Update auf dem Server: <code>docker compose pull &amp;&amp; docker compose up -d</code>') : `<a href="/einstellungen/sicherung" data-link>${t('Update einspielen')}</a>`}</div>`);
-    if (r.proxy) {
-      hinweise.push(`<div class="hinweis-box" data-proxy-box><b>${t('Reverse Proxy bestätigen')}</b><br>${t('Anfragen kommen über <code>{ip}</code> und bringen eine weitergeleitete Absenderadresse mit. Ist das dein Reverse Proxy (z. B. Nginx Proxy Manager, SWAG, Traefik, Caddy)? Nur dann darf Amberwave der mitgeschickten Adresse glauben – sonst könnte sich jemand eine falsche Adresse geben und die Login-Sperre umgehen.', { ip: h(r.proxy.ip) })}${r.proxy.gateway ? `<br><small>${t('{ip} ist die Docker-Brücke. Ein Reverse Proxy im Host-Netz kommt so an; Dockers eigene Portweiterleitung schickt diese Angabe nie mit. Hast du keinen Reverse Proxy, wähle „Nein“.', { ip: h(r.proxy.ip) })}</small>` : ''}
-        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn" data-proxy="vertrauen">${t('Ja, das ist mein Proxy')}</button><button type="button" class="btn btn-zweit" data-proxy="ablehnen">${t('Nein, nicht vertrauen')}</button></div></div>`);
+    const p = r.pflege;
+    let eingang = r.eingang;
+    let neuN = p.neu;
+
+    // ---- Braucht dich: nur, was wirklich wartet ----
+    const dringend = [];
+    const karte = (ico, art, titel, unter, knopf) => `<div class="vwu-d ${art}"><span class="vwu-d-ico">${icon(ico, 18)}</span><div class="vwu-d-tx"><b>${titel}</b>${unter ? `<small>${unter}</small>` : ''}</div>${knopf || ''}</div>`;
+    if (!r.secret_key) dringend.push(karte('warnung', 'rot', t('Kein dauerhafter Schlüssel'), t('Gespeicherte Passwörter wären nach einem Neustart unlesbar – Rechte des App-Daten-Ordners prüfen oder APP_SECRET_KEY setzen.')));
+    if (!r.musikordner_ok) dringend.push(karte('warnung', 'rot', t('Musikordner fehlt'), t('{ordner} ist im Container nicht vorhanden – MUSIK_PFAD prüfen.', { ordner: h(r.musikordner) })));
+    if (r.update) {
+      const knopf = r.windows || r.os ? `<button type="button" class="btn btn-klein" data-win-update>${t('Installieren')}</button>`
+        : r.image ? '' : `<a class="btn btn-klein" href="/einstellungen/sicherung" data-link>${t('Einspielen')}</a>`;
+      dringend.push(karte('download', 'akzent', t('Update auf {version}', { version: h(r.update.version) }),
+        r.image ? `<code>docker compose pull &amp;&amp; docker compose up -d</code>` : `${t('Server startet kurz neu, Wiedergaben brechen ab')}${r.update.url ? ` · <a href="${h(r.update.url)}" target="_blank" rel="noopener">${t('Was ist neu?')}</a>` : ''}`, knopf));
     }
-    if (!r.mail_eingerichtet) hinweise.push(`<div class="hinweis-box">${t('Der E-Mail-Versand ist noch nicht eingerichtet. <a href="/einstellungen/mail" data-link>Einstellungen → E-Mail</a>')}</div>`);
-    if (z.konten_bald_ablaufend) hinweise.push(`<div class="hinweis-box">${tn(z.konten_bald_ablaufend, '{n} Konto läuft in den nächsten 30 Tagen ab. <a href="/verwaltung/konten?filter=bald" data-link>Ansehen</a>', '{n} Konten laufen in den nächsten 30 Tagen ab. <a href="/verwaltung/konten?filter=bald" data-link>Ansehen</a>')}</div>`);
-    const kachel = (wert, text) => `<div class="glass-panel kennzahl"><b>${wert}</b><span>${text}</span></div>`;
-    const l = r.letzter_scan;
-    if (app.ich.app.gebuendelt === false) hinweise.push(`<p class="hinweis">${t('Die Oberfläche läuft ungebündelt (js/_b fehlt oder passt nicht zu den Quellen) – der erste Start dauert länger. Abhilfe: bash app/scripts/buendeln.sh, dann neu einspielen.')}</p>`);
-    ziel.innerHTML = tabs('/verwaltung') + kopf(t('Übersicht'), `${h(app.ich.app.name)} ${h(r.version)}`) + hinweise.join('') + `
-      <div class="kennzahlen">
-        ${kachel(zahl(z.alben), t('Alben'))}${kachel(zahl(z.editionen), t('Editionen'))}${kachel(zahl(z.tracks), t('Titel gesamt'))}${kachel(zahl(z.kuenstler), t('Künstler & Mitwirkende'))}
-        ${kachel(groesse(z.groesse), tn(z.dateien, '1 Datei', '{n} Dateien'))}${kachel(zahl(Math.round(z.laenge_ms / 3600000)) + ' h', t('Spielzeit'))}
-        ${kachel(zahl(z.konten_aktiv), t('aktive Konten'))}${kachel(zahl(z.ohne_cover), t('Alben ohne Cover'))}
-      </div>
-      <div class="zweispaltig">
-        <div class="glass-panel"><h2 style="font-size:1.15rem;margin-bottom:10px">${t('Letztes Einlesen')}</h2>
-          ${l ? `<p style="margin:0 0 6px">${scanStatusText(l)}</p><p class="hinweis" style="margin:0">${datumZeit(l.gestartet)} · ${t('{n} Dateien · {neu} neu · {g} geändert · {e} entfernt', { n: zahl(l.gesamt), neu: zahl(l.neu), g: zahl(l.geaendert), e: zahl(l.entfernt) })}${l.fehler ? ` · <span style="color:var(--danger)">${tn(l.fehler, '1 Fehler', '{n} Fehler')}</span>` : ''}</p>` : `<p class="hinweis">${t('Noch nie eingelesen.')}</p>`}
-          <p style="margin:14px 0 0"><a class="btn btn-zweit" href="/verwaltung/bibliothek" data-link>${t('Zur Bibliothek')}</a></p>
-          ${z.dateien_fehler || z.dateien_ohne_track ? `<p class="hinweis" style="margin-top:12px">${z.dateien_fehler ? `${tn(z.dateien_fehler, '1 Datei nicht lesbar.', '{n} Dateien nicht lesbar.')} ` : ''}${z.dateien_ohne_track ? tn(z.dateien_ohne_track, '1 Datei keinem Titel zugeordnet.', '{n} Dateien keinem Titel zugeordnet.') : ''}</p>` : ''}
+    if (z.konten_wartend) dringend.push(karte('profil', 'akzent', tn(z.konten_wartend, '1 Registrierung wartet', '{n} Registrierungen warten'), t('auf deine Freigabe'), `<a class="btn btn-zweit btn-klein" href="/verwaltung/konten?filter=wartend" data-link>${t('Ansehen')}</a>`));
+    if (z.dateien_fehler) dringend.push(karte('warnung', 'rot', tn(z.dateien_fehler, '1 Datei nicht lesbar', '{n} Dateien nicht lesbar'), t('beim letzten Einlesen'), `<a class="btn btn-zweit btn-klein" href="/verwaltung/bibliothek?bereich=auffaellig" data-link>${t('Ansehen')}</a>`));
+    if (!r.mail_eingerichtet) dringend.push(karte('mail', '', t('E-Mail-Versand nicht eingerichtet'), t('für Registrierungen und vergessene Passwörter'), `<a class="btn btn-zweit btn-klein" href="/einstellungen/mail" data-link>${t('Einrichten')}</a>`));
+    const proxyBox = r.proxy ? `<div class="hinweis-box" data-proxy-box><b>${t('Reverse Proxy bestätigen')}</b><br>${t('Anfragen kommen über <code>{ip}</code> und bringen eine weitergeleitete Absenderadresse mit. Ist das dein Reverse Proxy (z. B. Nginx Proxy Manager, SWAG, Traefik, Caddy)? Nur dann darf Amberwave der mitgeschickten Adresse glauben – sonst könnte sich jemand eine falsche Adresse geben und die Login-Sperre umgehen.', { ip: h(r.proxy.ip) })}${r.proxy.gateway ? `<br><small>${t('{ip} ist die Docker-Brücke. Ein Reverse Proxy im Host-Netz kommt so an; Dockers eigene Portweiterleitung schickt diese Angabe nie mit. Hast du keinen Reverse Proxy, wähle „Nein“.', { ip: h(r.proxy.ip) })}</small>` : ''}
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" class="btn" data-proxy="vertrauen">${t('Ja, das ist mein Proxy')}</button><button type="button" class="btn btn-zweit" data-proxy="ablehnen">${t('Nein, nicht vertrauen')}</button></div></div>` : '';
+    const nDringend = dringend.length + (r.proxy ? 1 : 0);
+    const lage = nDringend ? `<div class="vwu-lage"><i></i>${tn(nDringend, 'Eine Sache braucht dich', '{n} Dinge brauchen dich')}</div>` : `<div class="vwu-lage gut"><i></i>${t('Alles läuft')}</div>`;
+
+    // ---- Bibliothek pflegen ----
+    const bib = (f) => `/verwaltung/bibliothek?filter=${f}`;
+    const KACHELN = [
+      ['eingang', p.neu, t('Neu eingetroffen'), t('seit dem letzten Durchsehen'), t('Durchsehen'), bib('neu'), true],
+      ['mbwuerfel', p.ohne_mb, t('Ohne MusicBrainz'), t('Alben nur aus Tags'), t('Abgleichen'), bib('ohne_mb')],
+      ['aufgeteilt', p.aufgeteilt, t('Sieht aufgeteilt aus'), t('z. B. „[Disc 2]“ als eigene Edition'), t('Zusammenlegen'), bib('aufgeteilt')],
+      ['luecken', p.unvollstaendig, t('Unvollständig'), t('MusicBrainz-Titel ohne Datei'), t('Ansehen'), bib('unvollstaendig')],
+      ['editionen', p.mehrere, t('Mehrere Editionen'), t('welche wird angezeigt?'), t('Ansehen'), bib('mehrere')],
+      ['bild', p.ohne_cover, t('Ohne Cover'), t('angezeigte Edition ohne Bild'), t('Ansehen'), bib('ohne_cover')],
+      ['stern', p.verlustbehaftet, t('Nur verlustbehaftet'), t('Alben ohne FLAC/ALAC – Upgrade-Kandidaten'), t('Ansehen'), bib('verlustbehaftet')],
+    ];
+    const offen = KACHELN.filter((k) => k[1] > 0);
+    const erledigt = KACHELN.filter((k) => !k[1]);
+    const kachel = ([ico, n, titel, unter, los, href, hervor]) => `<a class="vwu-k${hervor ? ' akzent' : ''}" href="${href}" data-link>
+      <span class="vwu-k-kopf"><span class="vwu-k-ico">${icon(ico, 18)}</span></span><b class="vwu-k-n">${zahl(n)}</b><span class="vwu-k-t">${titel}</span><small>${unter}</small>
+      <span class="vwu-k-los">${los} ${icon('rechts', 15)}</span></a>`;
+    const a = p.anteile || {};
+    const ANT = [['abgeglichen', t('abgeglichen')], ['cover', t('Cover')], ['lautheit', t('Lautheit')]].filter(([k]) => a[k] !== undefined);
+    const umfang = 2 * Math.PI * 18;
+    const grad = p.grad === null ? '' : `<div class="vwu-grad" title="${h(t('Mittel aus: abgeglichen, mit Cover, Lautheit gemessen'))}"><svg viewBox="0 0 44 44" width="58" height="58" aria-hidden="true"><circle cx="22" cy="22" r="18" fill="none" stroke="var(--glass-border)" stroke-width="5"/>
+      <circle cx="22" cy="22" r="18" fill="none" stroke="var(--accent-a)" stroke-width="5" stroke-linecap="round" stroke-dasharray="${(umfang * p.grad / 100).toFixed(1)} ${umfang.toFixed(1)}" transform="rotate(-90 22 22)"/></svg>
+      <div><b>${zahl(p.grad)} %</b><span>${t('gepflegt')}</span><small>${ANT.map(([k, n]) => `${n} ${zahl(a[k])} %`).join(' · ')}</small></div></div>`;
+
+    // ---- Neu eingetroffen ----
+    const chip = (zustand, name) => zustand === null ? '' : `<span class="vwu-c ${zustand}" title="${h(name)}">${icon(zustand === 'gut' ? 'haken' : zustand === 'laeuft' ? 'verlauf' : 'zu', 13)}<span>${h(name)}</span></span>`;
+    const eingangZeile = (e) => {
+      let akt = `<button type="button" class="vwu-haken" data-gesichtet="${e.id}">${icon('haken', 14)}<span>${t('Passt')}</span></button>`;
+      if (e.aufgeteilt) akt = `<button type="button" class="btn btn-klein" data-ezl="${e.aufgeteilt.von}">${t('Zusammenlegen')}</button>`;
+      else if (!e.mb && e.edition_id) akt = `<a class="btn btn-zweit btn-klein" href="/verwaltung/abgleich/${e.edition_id}" data-link>${t('Abgleichen')}</a>`;
+      return `<div class="vwu-e" data-e="${e.id}"><span class="vwu-e-bild">${e.cover ? `<img src="${h(e.cover)}" alt="" loading="lazy">` : icon('album', 20)}</span>
+        <div class="vwu-e-tx"><a href="/alben/${e.id}" data-link title="${h(e.titel)}">${h(e.titel)}</a><small>${h([kuenstlerText(e.kuenstler), e.jahr, e.qualitaet].filter(Boolean).join(' · '))}</small>
+        ${e.aufgeteilt ? `<span class="vwu-hinw">${h(t('eine Edition gehört vermutlich zu „{titel}“', { titel: e.aufgeteilt.nach_titel }))}</span>` : ''}</div>
+        <div class="vwu-e-chips">${chip(e.mb ? 'gut' : 'aus', e.eigen ? t('Eigenes') : 'MusicBrainz')}${chip(e.hat_cover ? 'gut' : 'aus', t('Cover'))}${chip(e.lautheit, t('Lautheit'))}</div>
+        <div class="vwu-e-akt">${akt}</div></div>`;
+    };
+    const eingangHtml = () => `<div class="vwu-p-kopf"><div><h2>${t('Neu eingetroffen')}${neuN ? ` <span class="vwu-zahl">${zahl(neuN)}</span>` : ''}</h2><p>${t('Seit dem letzten Durchsehen. Abgehakte verschwinden aus der Liste.')}</p></div>
+        ${neuN ? `<button type="button" class="btn btn-zweit btn-klein" data-passende>${t('Alle passenden abhaken')}</button>` : ''}</div>
+      ${eingang.length ? `<div class="vwu-eingang">${eingang.map(eingangZeile).join('')}</div>${neuN > eingang.length ? `<a class="vwu-alle" href="${bib('neu')}" data-link>${t('Alle {n} ansehen', { n: zahl(neuN) })} ${icon('rechts', 15)}</a>` : ''}`
+        : `<p class="vwu-leer">${icon('haken', 16)} ${t('Alles durchgesehen. Neue Alben tauchen hier nach dem nächsten Einlesen auf.')}</p>`}`;
+
+    // ---- Läuft gerade (frischt sich selbst auf, solange etwas läuft) ----
+    const jobsHtml = (scan, meta, lh, dl, ls) => {
+      const jobs = [];
+      const job = (titel, wert, anteil, unter, extra = '') => `<div class="vwu-job${anteil === null ? ' ruhig' : ''}"><div class="vwu-job-k"><span>${titel}</span><b>${wert}</b></div>${anteil !== null ? `<div class="vwu-balken"><i style="width:${Math.max(2, Math.min(100, anteil))}%"></i></div>` : ''}${unter ? `<small>${unter}</small>` : ''}${extra}</div>`;
+      const sl = scan?.laufend;
+      if (sl) jobs.push(job(t('Einlesen'), `${zahl(sl.gesamt ? Math.floor(sl.geprueft / sl.gesamt * 100) : 0)} %`, sl.gesamt ? sl.geprueft / sl.gesamt * 100 : 0, t('{a} von {g} Dateien', { a: zahl(sl.geprueft), g: zahl(sl.gesamt) })));
+      if (lh?.aktiv && lh.gemessen < lh.dateien) jobs.push(job(t('Lautheit messen'), `${zahl(Math.floor(lh.gemessen / lh.dateien * 100))} %`, lh.gemessen / lh.dateien * 100,
+        `${t('{a} von {g} Dateien', { a: zahl(lh.gemessen), g: zahl(lh.dateien) })}${lh.laeuft ? '' : ` · ${t('pausiert')}`}`));
+      const mj = meta?.auftrag || {};
+      if (mj.status === 'laeuft') jobs.push(job(t('Metadaten'), mj.gesamt ? `${zahl(mj.geprueft)} / ${zahl(mj.gesamt)}` : t('Läuft …'), mj.gesamt ? mj.geprueft / mj.gesamt * 100 : 0,
+        { kuenstler: t('Schritt 2: Künstler'), bilder: t('Schritt 3: Künstlerbilder') }[mj.phase] || t('Schritt 1: Alben')));
+      if (dl) {
+        const l = dl.auftraege || [];
+        const laeuft = l.filter((x) => ['laeuft', 'fertig'].includes(x.status)).length, wartet = l.filter((x) => x.status === 'gesendet').length, probl = l.filter((x) => x.status === 'fehler').length;
+        if (laeuft || wartet || probl) jobs.push(job(t('Downloads'), tn(laeuft, '1 läuft', '{n} laufen'), null, `${t('{n} warten', { n: zahl(wartet) })} · ${tn(probl, '1 Problem', '{n} Probleme')}`));
+      }
+      const lz = sl ? null : (scan?.laeufe || [])[0] || ls;
+      if (!sl) jobs.push(job(t('Einlesen'), lz ? h(datumZeit(lz.beendet || lz.gestartet)) : t('Noch nie'), null,
+        lz ? t('{n} Dateien · {neu} neu · {g} geändert · {e} entfernt', { n: zahl(lz.gesamt), neu: zahl(lz.neu), g: zahl(lz.geaendert), e: zahl(lz.entfernt) }) : '',
+        `<button type="button" class="btn btn-zweit btn-klein vwu-scan" data-ue-scan>${icon('verlauf', 15)}<span>${t('Jetzt einlesen')}</span></button>`));
+      return { html: `<h2>${t('Läuft gerade')}</h2>${jobs.join('')}`, aktiv: !!sl || !!(lh?.aktiv && lh.laeuft && lh.gemessen < lh.dateien) || mj.status === 'laeuft' };
+    };
+    const jobs0 = jobsHtml(scan, meta, lh, dl, r.letzter_scan);
+
+    // ---- Sammlung ----
+    const fsumme = r.formate.reduce((s, f) => s + Number(f.n), 0) || 1;
+    const FARBEN = ['var(--accent-a)', 'var(--text-muted)', 'var(--success)', '#9bb7ff', 'var(--text-leise)'];
+    const fz = r.formate.slice(0, 4).map((f, i) => ({ name: f.format, n: Number(f.n), farbe: FARBEN[i] }));
+    const rest = fsumme - fz.reduce((s, f) => s + f.n, 0);
+    if (rest > 0 && r.formate.length > 4) fz.push({ name: t('sonst'), n: rest, farbe: FARBEN[4] });
+    const prozent = (n) => { const x = n / fsumme * 100; return x < 1 ? '<1' : zahl(Math.round(x)); };
+    const hoeren = (akt?.wiedergaben || []).filter((w) => w.zustand === 'spielt');
+
+    ziel.innerHTML = tabs('/verwaltung') + `<div class="seiten-kopf"><div><h1>${t('Übersicht')}</h1><div class="unter">${h(app.ich.app.name)} ${h(r.version)}</div></div>${lage}</div>`
+      + (app.ich.app.gebuendelt === false ? `<p class="hinweis">${t('Die Oberfläche läuft ungebündelt (js/_b fehlt oder passt nicht zu den Quellen) – der erste Start dauert länger. Abhilfe: bash app/scripts/buendeln.sh, dann neu einspielen.')}</p>` : '')
+      + (dringend.length ? `<section class="vwu-dringend" aria-label="${t('Braucht dich')}">${dringend.join('')}</section>` : '') + proxyBox + `
+      <div class="vwu-raster">
+        <div class="vwu-haupt">
+          <section class="glass-panel vwu-panel">
+            <div class="vwu-p-kopf"><div><h2>${t('Bibliothek pflegen')}</h2><p>${t('Was offen ist – ein Klick führt in die passende Liste, schon gefiltert.')}</p></div>${grad}</div>
+            ${offen.length ? `<div class="vwu-kacheln">${offen.map(kachel).join('')}</div>` : `<p class="vwu-leer">${icon('haken', 16)} ${t('Nichts offen – die Bibliothek ist gepflegt.')}</p>`}
+            ${erledigt.length && offen.length ? `<p class="vwu-erledigt">${icon('haken', 14)} ${t('Erledigt:')} ${erledigt.map((k) => h(k[2])).join(' · ')}</p>` : ''}
+          </section>
+          <section class="glass-panel vwu-panel" data-eingang>${eingangHtml()}</section>
         </div>
-        <div class="glass-panel"><h2 style="font-size:1.15rem;margin-bottom:10px">${t('Formate')}</h2>
-          ${r.formate.length ? `<div class="pillen">${r.formate.map((f) => `<span class="pille" style="cursor:default">${h(f.format)} <small style="opacity:.7">${zahl(f.n)}</small></span>`).join('')}</div>` : `<p class="hinweis">${t('Noch keine Dateien.')}</p>`}
-        </div>
+        <aside class="vwu-spalte">
+          <section class="glass-panel vwu-panel vwu-klein" data-jobs>${jobs0.html}</section>
+          <section class="glass-panel vwu-panel vwu-klein"><h2>${t('Sammlung')}</h2>
+            <div class="vwu-zahlen">
+              <div><b>${zahl(z.alben)}</b><span>${t('Alben')}</span></div><div><b>${zahl(z.editionen)}</b><span>${t('Editionen')}</span></div><div><b>${zahl(z.tracks)}</b><span>${t('Titel')}</span></div>
+              <div><b>${zahl(z.kuenstler)}</b><span>${t('Künstler')}</span></div><div><b>${groesse(z.groesse)}</b><span>${tn(z.dateien, '1 Datei', '{n} Dateien')}</span></div><div><b>${zahl(Math.round(z.laenge_ms / 3600000))} h</b><span>${t('Spielzeit')}</span></div>
+            </div>
+            ${fz.length ? `<div class="vwu-formate"><div class="vwu-fbar">${fz.map((f) => `<i style="flex:${f.n};background:${f.farbe}"></i>`).join('')}</div>
+              <div class="vwu-fleg">${fz.map((f) => `<span><i style="background:${f.farbe}"></i>${h(f.name)} ${prozent(f.n)} %</span>`).join('')}</div></div>` : ''}
+            ${z.dateien_ohne_track ? `<p class="vwu-fuss">${tn(z.dateien_ohne_track, '1 Datei keinem Titel zugeordnet.', '{n} Dateien keinem Titel zugeordnet.')}</p>` : ''}
+          </section>
+          <section class="glass-panel vwu-panel vwu-klein"><h2>${t('Konten')}</h2>
+            <div class="vwu-konten"><span><b>${zahl(z.konten_aktiv)}</b> ${t('aktiv')}</span>${z.konten_wartend ? `<a class="akzent" href="/verwaltung/konten?filter=wartend" data-link><b>${zahl(z.konten_wartend)}</b> ${t('warten')}</a>` : ''}${z.konten_bald_ablaufend ? `<a href="/verwaltung/konten?filter=bald" data-link><b>${zahl(z.konten_bald_ablaufend)}</b> ${t('laufen bald ab')}</a>` : ''}</div>
+            <a class="vwu-hoeren" href="/verwaltung/aktivitaet" data-link><span class="vwu-punkt${hoeren.length ? '' : ' aus'}"></span>${hoeren.length ? `${tn(hoeren.length, '1 hört gerade', '{n} hören gerade')} · ${h([...new Set(hoeren.map((w) => w.user))].join(', '))}` : t('Gerade hört niemand')}</a>
+          </section>
+        </aside>
       </div>`;
+
+    // ---- Aktionen ----
+    const eingangNeu = async () => {
+      const n = await api.get('/admin/uebersicht', { signal }).catch(() => null);
+      if (!n) return;
+      eingang = n.eingang; neuN = n.pflege.neu;
+      ziel.querySelector('[data-eingang]').innerHTML = eingangHtml();
+    };
+    ziel.querySelector('[data-eingang]').addEventListener('click', async (e) => {
+      const g = e.target.closest('[data-gesichtet]');
+      if (g) {
+        g.disabled = true;
+        const res = await versuche(() => api.post('/admin/eingang/gesichtet', { ids: [Number(g.dataset.gesichtet)] }));
+        if (res) { g.closest('.vwu-e')?.classList.add('weg'); setTimeout(eingangNeu, 220); } else g.disabled = false;
+        return;
+      }
+      if (e.target.closest('[data-passende]')) {
+        const res = await versuche(() => api.post('/admin/eingang/gesichtet', { passende: true }));
+        if (res) { toast(res.abgehakt ? tn(res.abgehakt, '1 Album abgehakt', '{n} Alben abgehakt') : t('Keins passt schon ganz – erst abgleichen oder Cover holen.')); eingangNeu(); }
+        return;
+      }
+      const ez = e.target.closest('[data-ezl]');
+      if (ez) editionenZusammenlegen(app, { edition_id: Number(ez.dataset.ezl) }, eingangNeu);
+    }, { signal });
+    const jobsBox = ziel.querySelector('[data-jobs]');
+    let jobTimer = null;
+    const jobsNeu = async () => {
+      if (signal.aborted) return;
+      const [s2, m2, l2, d2] = await Promise.all([api.get('/admin/scan', { signal }).catch(() => null), api.get('/admin/metadaten-abgleich', { signal }).catch(() => null),
+        api.get('/admin/lautheit', { signal }).catch(() => null), usenet ? api.get('/admin/downloads', { signal }).catch(() => null) : null]);
+      if (signal.aborted) return;
+      const j = jobsHtml(s2, m2, l2, d2, r.letzter_scan);
+      jobsBox.innerHTML = j.html;
+      if (j.aktiv) jobTimer = setTimeout(jobsNeu, document.hidden ? 60000 : 8000);
+    };
+    signal.addEventListener('abort', () => clearTimeout(jobTimer));
+    if (jobs0.aktiv) jobTimer = setTimeout(jobsNeu, 8000);
+    jobsBox.addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-ue-scan]');
+      if (!b) return;
+      b.disabled = true;
+      if (await versuche(() => api.post('/admin/scan', { art: 'neu' }), t('Einlesen gestartet'))) { clearTimeout(jobTimer); setTimeout(jobsNeu, 800); } else b.disabled = false;
+    }, { signal });
     ziel.querySelector('[data-win-update]')?.addEventListener('click', async (e) => {
       const ok = await dialog({
         titel: t('Update auf {version} installieren?', { version: h(r.update.version) }),
@@ -712,7 +858,7 @@ export const verwaltungsAnsichten = {
   },
 
   async bibliothek({ app, ziel, query, signal }) {
-    const FILTER = ['ohne_mb', 'alle', 'ohne_cover', 'mehrere', 'unvollstaendig', 'eigen'];
+    const FILTER = ['ohne_mb', 'alle', 'neu', 'aufgeteilt', 'ohne_cover', 'mehrere', 'unvollstaendig', 'verlustbehaftet', 'eigen'];
     const usenet = !!app.ich.admin?.usenet;
     const BEREICHE = ['alben', 'werkzeuge', 'auffaellig', ...(usenet ? ['downloads'] : []), 'unsortiert'];
     const SORT = [['offen', t('Offenes zuerst')], ['titel', t('Titel A–Z')], ['jahr', t('Jahr')], ['neu', t('Zuletzt hinzugefügt')]];
@@ -907,7 +1053,7 @@ export const verwaltungsAnsichten = {
       if (dekade) p.set('dekade', dekade);
       return api.get('/admin/alben?' + p).catch((e) => { albenBox.innerHTML = leer(t('Fehler'), h(e.message)); return null; });
     };
-    const ANSICHTEN = [['alle', t('Alle Alben'), 'alle'], ['ohne_mb', t('Ohne MusicBrainz'), 'ohne_mb'], ['ohne_cover', t('Ohne Cover'), 'ohne_cover'], ['mehrere', t('Mehrere Editionen'), 'mehrere'], ['unvollstaendig', t('Unvollständig'), 'unvollstaendig'], ['eigen', t('Eigene, so belassen'), 'eigen']];
+    const ANSICHTEN = [['alle', t('Alle Alben'), 'alle'], ['neu', t('Neu eingetroffen'), 'neu'], ['ohne_mb', t('Ohne MusicBrainz'), 'ohne_mb'], ['aufgeteilt', t('Sieht aufgeteilt aus'), 'aufgeteilt'], ['ohne_cover', t('Ohne Cover'), 'ohne_cover'], ['mehrere', t('Mehrere Editionen'), 'mehrere'], ['unvollstaendig', t('Unvollständig'), 'unvollstaendig'], ['verlustbehaftet', t('Nur verlustbehaftet'), 'verlustbehaftet'], ['eigen', t('Eigene, so belassen'), 'eigen']];
     const FORMATE = [['flac', 'FLAC'], ['mp3', 'MP3'], ['sonst', t('Andere')]];
     const DEKADEN = [['1960', t('1960er')], ['1970', t('1970er')], ['1980', t('1980er')], ['1990', t('1990er')], ['2000', t('2000er+')]];
     const railZeichnen = (zahlen) => {
@@ -927,7 +1073,7 @@ export const verwaltungsAnsichten = {
         <span class="bib-haken"><input type="checkbox" data-wahl ${auswahl.has(a.id) ? 'checked' : ''} aria-label="${h(t('{titel} auswählen', { titel: a.titel }))}"></span>
         <span class="bib-cover">${a.cover ? `<img src="${h(a.cover)}" alt="" loading="lazy">` : ''}</span>
         <div class="bib-titel"><a href="/alben/${a.id}" data-link>${h(a.titel)}</a>
-          <small>${h(kuenstlerText(a.kuenstler))}${a.editionen > 1 ? ` · <b>${t('{n} Editionen', { n: a.editionen })}</b>` : ''}${fehlt ? ` · <span class="warn">${tn(a.tracks - a.dateien, '{n} Titel fehlt', '{n} Titel fehlen')}</span>` : ''}</small></div>
+          <small>${a.neu && filter !== 'neu' ? `<span class="marke marke-akzent">${t('neu')}</span> ` : ''}${h(kuenstlerText(a.kuenstler))}${a.aufgeteilt ? ` · <span class="bib-geteilt">${t('aufgeteilt?')}</span>` : ''}${a.editionen > 1 ? ` · <b>${t('{n} Editionen', { n: a.editionen })}</b>` : ''}${fehlt ? ` · <span class="warn">${tn(a.tracks - a.dateien, '{n} Titel fehlt', '{n} Titel fehlen')}</span>` : ''}</small></div>
         <span class="bib-jahr">${a.jahr || ''}</span>
         <span><span class="marke ${a.abgeglichen ? 'marke-akzent' : ''}">${a.abgeglichen ? 'MusicBrainz' : a.eigen ? t('Eigene') : 'Tags'}</span></span>
         <span class="bib-titelzahl${fehlt ? ' warn' : ''}">${a.dateien}/${a.tracks}</span>
@@ -972,7 +1118,8 @@ export const verwaltungsAnsichten = {
       sammelBox.innerHTML = `<b>${t('{n} ausgewählt', { n: zahl(auswahl.size) })}</b>
         <button type="button" class="bib-link" data-alle-seite>${t('alle {n} geladenen', { n: zahl(zeilenDaten.size) })}</button>
         <span class="abstand"></span>
-        <button type="button" class="btn btn-klein" data-luecken title="${t('Holt alles Fehlende – Alben, Künstler, Künstlerbilder – nur bei Verknüpfung mit MusicBrainz, nur leere Felder')}">${t('Lücken füllen')}</button>
+        ${filter === 'neu' ? `<button type="button" class="btn btn-klein" data-gesichtet>${icon('haken', 15)}<span>${t('Abhaken')}</span></button>` : ''}
+        <button type="button" class="btn ${filter === 'neu' ? 'btn-zweit ' : ''}btn-klein" data-luecken title="${t('Holt alles Fehlende – Alben, Künstler, Künstlerbilder – nur bei Verknüpfung mit MusicBrainz, nur leere Felder')}">${t('Lücken füllen')}</button>
         <button type="button" class="btn btn-zweit btn-klein" data-eigen="${filter === 'eigen' ? 0 : 1}" title="${filter === 'eigen' ? t('Zurück nach „Ohne MusicBrainz“') : t('Gibt es bei MusicBrainz nicht – bleibt mit den Tags der Dateien, taucht nicht mehr als offen auf')}">${filter === 'eigen' ? t('Wieder als offen führen') : t('Kein Treffer – so belassen')}</button>
         <button type="button" class="btn btn-zweit btn-klein" data-wahl-weg>${t('Auswahl aufheben')}</button>`;
     };
@@ -984,6 +1131,11 @@ export const verwaltungsAnsichten = {
     sammelBox.addEventListener('click', async (e) => {
       if (e.target.closest('[data-wahl-weg]')) { auswahl.clear(); zeilenMarkieren(); sammelZeichnen(); return; }
       if (e.target.closest('[data-alle-seite]')) { zeilenDaten.forEach((_, id) => auswahl.add(id)); zeilenMarkieren(); sammelZeichnen(); return; }
+      if (e.target.closest('[data-gesichtet]')) {
+        const r = await versuche(() => api.post('/admin/eingang/gesichtet', { ids: [...auswahl] }), t('Abgehakt'));
+        if (r) { auswahl.clear(); await albenLaden(false, true); }
+        return;
+      }
       const eig = e.target.closest('[data-eigen]');
       if (eig) {
         const r = await versuche(() => api.post('/admin/alben/markieren', { ids: [...auswahl], wert: eig.dataset.eigen === '1' }), eig.dataset.eigen === '1' ? t('Als eigene Alben belassen') : t('Wieder als offen geführt'));
@@ -1031,6 +1183,8 @@ export const verwaltungsAnsichten = {
         <div class="bib-detail-knoepfe">
           ${edId ? `<a class="btn ${abgeglichen ? 'btn-zweit ' : ''}btn-klein" href="/verwaltung/abgleich/${edId}" data-link>${abgeglichen ? t('Neu abgleichen') : t('Abgleichen')}</a>` : ''}
           ${!abgeglichen ? `<button type="button" class="btn btn-zweit btn-klein" data-detail-eigen="${z?.eigen ? 0 : 1}">${z?.eigen ? t('Wieder als offen führen') : t('Kein Treffer – so belassen')}</button>` : ''}
+          ${z?.aufgeteilt ? `<button type="button" class="btn btn-klein" data-detail-ezl="${z.aufgeteilt.von}">${t('Zusammenlegen …')}</button>` : ''}
+          ${z?.neu ? `<button type="button" class="btn btn-zweit btn-klein" data-detail-gesichtet>${icon('haken', 15)}<span>${t('Abhaken')}</span></button>` : ''}
           <button type="button" class="btn btn-zweit btn-klein" data-detail-bearbeiten>${t('Bearbeiten')}</button>
           <a class="btn btn-zweit btn-klein" href="/alben/${a.id}" data-link>${t('Öffnen')}</a></div>
         <dl class="bib-fakten">
@@ -1060,6 +1214,17 @@ export const verwaltungsAnsichten = {
         const id = detailId;
         versuche(() => api.post('/admin/alben/markieren', { ids: [id], wert: de.dataset.detailEigen === '1' }), de.dataset.detailEigen === '1' ? t('Als eigenes Album belassen') : t('Wieder als offen geführt'))
           .then(async (r) => { if (r) { await albenLaden(false, true); if (detailId === id) detailOeffnen(id); statusLaden(); } });
+        return;
+      }
+      const dz = e.target.closest('[data-detail-ezl]');
+      if (dz && detailId) {
+        const id = detailId;
+        editionenZusammenlegen(app, { edition_id: Number(dz.dataset.detailEzl) }, async () => { await albenLaden(false, true); if (detailId === id && zeilenDaten.has(id)) detailOeffnen(id); else detailSchliessen(); });
+        return;
+      }
+      if (e.target.closest('[data-detail-gesichtet]') && detailId) {
+        const id = detailId;
+        versuche(() => api.post('/admin/eingang/gesichtet', { ids: [id] }), t('Abgehakt')).then(async (r) => { if (r) { await albenLaden(false, true); if (detailId === id) { if (zeilenDaten.has(id)) detailOeffnen(id); else detailSchliessen(); } } });
         return;
       }
       if (e.target.closest('[data-detail-bearbeiten]') && detailId) {
