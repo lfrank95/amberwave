@@ -1457,6 +1457,7 @@ dialog.dialog.mbv { width: min(1080px, calc(100vw - 32px)); display: flex; flex-
 dialog.dialog.mbv:not([open]) { display: none; }
 .mbv > form { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .mbv .dialog-inhalt { padding: 0; display: flex; flex-direction: column; min-height: 0; flex: 1; overflow: hidden; }
+.mbv-v { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .mbv-album { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 6px 22px 14px; }
 .mbv-cover { display: flex; gap: 8px; flex: none; }
 .mbv-cover figure { margin: 0; width: 68px; display: grid; gap: 4px; justify-items: center; }
@@ -1632,6 +1633,7 @@ dialog.dialog.ezl { width: min(1120px, calc(100vw - 32px)); }
 @media (max-width: 767px) {
     dialog.dialog.mbv { width: 100vw; max-width: 100vw; max-height: 94dvh; margin: auto 0 0; border-radius: 22px 22px 0 0; }
     .mbv .dialog-inhalt { overflow-y: auto; }
+    .mbv-v { flex: none; display: block; }
     .mbv-album { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 2px 16px 12px; }
     .mbv-album .mbv-cover { grid-row: 1; grid-column: 2; align-self: start; gap: 6px; }
     .mbv-titel { grid-row: 1; grid-column: 1; }

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.1-beta.24 – MusicBrainz comparison scrolls again
+- **MusicBrainz comparison: the track list scrolls.** On desktop, when an album had more tracks than fit in the window, the list in *Compare with MusicBrainz* was cut off and could not be scrolled (since beta.21). It now scrolls inside the window, with the header and buttons staying in place.
+
 ## 0.9.1-beta.23 – Merge editions, own MusicBrainz mirror
 - **Merge editions / move tracks to another edition.** When automatic tagging spread one album over two editions (typically CD 2 in its own folder, "[Disc 2]" in the title), the edition menu now has *Merge with another edition …* and the track menu *Move to another edition …*. Pick the tracks (all or some), the target (the other editions of the album, with the best match marked, or an edition of another album via search) and how to sort them in: *by disc and track number* or *append as its own disc*. A preview shows the result before anything changes: tracks that **fill a gap** (e.g. MusicBrainz tracks marked "file missing"), tracks that **are added**, files that become a **second file** of an existing track, and what is **still missing**. Files stay where they are – only the assignment changes – and the result survives later scans. Play history, playlists, favourites and "continue listening" move along; an edition left empty disappears.
 - **Own MusicBrainz mirror.** Settings → Services → Metadata → *MusicBrainz server* (or `MUSICBRAINZ_URL` in `.env`) takes the address of a mirror from musicbrainz-docker, e.g. `http://192.168.1.10:5000`; `/ws/2` is added automatically. With a mirror Amberwave no longer waits 1.1 s between requests – that pause is only needed for musicbrainz.org. Guide: `docs/musicbrainz-mirror.md`.
