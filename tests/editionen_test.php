@@ -63,8 +63,8 @@ $pruef((int) db_wert('SELECT album_id FROM editionen WHERE id = :a', ['a' => $e1
 
 // Ziel-Edition hat auf CD 2 schon einen Titel ohne Datei (wie bei MusicBrainz „Datei fehlt“) und einen, der danach fehlen bleibt
 $dt2 = db_einfuegen('INSERT INTO datentraeger (edition_id, pos) VALUES (:e, 2)', ['e' => $e1]);
-$luecke = db_einfuegen("INSERT INTO tracks (datentraeger_id, pos, nummer, titel, laenge_ms) VALUES (:d, 1, '1', 'Song Four (Remastered 2011)', 6000)", ['d' => $dt2]);
-$fehlt = db_einfuegen("INSERT INTO tracks (datentraeger_id, pos, nummer, titel, laenge_ms) VALUES (:d, 9, '9', 'Hidden Track', 60000)", ['d' => $dt2]);
+$luecke = db_einfuegen("INSERT INTO tracks (mbid, datentraeger_id, pos, nummer, titel, laenge_ms) VALUES ('00000000-0000-4000-8000-000000000001', :d, 1, '1', 'Song Four (Remastered 2011)', 6000)", ['d' => $dt2]);
+$fehlt = db_einfuegen("INSERT INTO tracks (mbid, datentraeger_id, pos, nummer, titel, laenge_ms) VALUES ('00000000-0000-4000-8000-000000000002', :d, 9, '9', 'Hidden Track', 60000)", ['d' => $dt2]);
 db_tun("UPDATE editionen SET quelle = 'musicbrainz' WHERE id = :e", ['e' => $e1]);
 
 // Nutzerdaten an Titeln der CD-2-Edition
@@ -105,7 +105,8 @@ $vorher = json_encode($titelVon($e1));
 // Neu einlesen (inkrementell und voll): alles bleibt
 foreach (['neu', 'voll'] as $art) {
     $scan($art);
-    $pruef(json_encode($titelVon($e1)) === $vorher, "nach Scan „{$art}“: Ziel-Edition unverändert");
+    $jetzt = json_encode($titelVon($e1));
+    $pruef($jetzt === $vorher, "nach Scan „{$art}“: Ziel-Edition unverändert" . ($jetzt === $vorher ? '' : "\n  vorher {$vorher}\n  jetzt  {$jetzt}"));
     $pruef(!db_wert('SELECT 1 FROM editionen WHERE ordner = :o', ['o' => 'Testband/Album (2001) Bonus']), "nach Scan „{$art}“: keine neue Edition für den CD-2-Ordner");
     $pruef((int) db_wert('SELECT COUNT(*) FROM playlist_eintraege WHERE playlist_id = :p', ['p' => $pl]) === 2, "nach Scan „{$art}“: Playlist vollständig");
 }
