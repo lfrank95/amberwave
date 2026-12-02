@@ -35,6 +35,19 @@ $t1 = $tracksVon($e1);
 $t2 = $tracksVon($e2);
 echo "Bibliothek: {$gesamt} ungemessene Dateien; gespielt werden Edition {$e1} (" . count($t1) . " Titel) und danach {$e2} (" . count($t2) . " Titel)\n";
 
+// Die erzeugte Bibliothek ist stumm (nur Dateiköpfe) – die zwei gespielten Alben bekommen echtes rosa Rauschen,
+// unterschiedlich laut, damit es Titel- und Album-Werte gibt
+$wurzel = konfig()['pfade']['musik'];
+foreach ([[$e1, 0.25], [$e2, 0.08]] as [$e, $amp]) {
+    foreach (db_alle('SELECT d.pfad FROM dateien d JOIN tracks t ON t.id = d.track_id JOIN datentraeger m ON m.id = t.datentraeger_id WHERE m.edition_id = :e', ['e' => $e]) as $i => $z) {
+        $ziel = $wurzel . '/' . $z['pfad'];
+        $tmp = sys_get_temp_dir() . '/lh_' . getmypid() . '.flac';
+        $a = $amp * (1 + 0.15 * ($i % 3));
+        shell_exec('ffmpeg -nostdin -loglevel error -y -f lavfi -i ' . escapeshellarg("anoisesrc=color=pink:amplitude={$a}:duration=20:seed=" . ($i + 1))
+            . ' -ac 2 -ar 44100 -c:a flac ' . escapeshellarg($tmp) . ' && mv -f ' . escapeshellarg($tmp) . ' ' . escapeshellarg($ziel));
+    }
+}
+
 $x = lh_fuer_tracks($t1);
 $pruef(count(array_filter($x, static fn($z) => !empty($z['v']) && $z['q'] === 'fehlt')) === count($t1), 'frisch importiert: alle Titel „fehlt“ und vorläufig (v)');
 $pruef(abs(lh_schaetzung() + 10.0) < 0.01, 'noch keine gemessenen Alben → Schätzung −10 LUFS');
@@ -74,7 +87,9 @@ $rest2 = $offenAusser([$e1, $e2]);
 $pruef($ok, "zweites Album von der laufenden Messung übernommen, fertig nach {$d2} s");
 $pruef($rest2 > 0, "auch da noch Rest offen ({$rest2}) – vorgezogen, nicht nur zufällig dran");
 $v = lh_vorrang();
-$pruef(true, 'Vorrang-Liste jetzt: ' . json_encode($v));
+$b = array_values(lh_fuer_tracks($t2));
+$pruef($b && $b[0]['a'] !== null && $b[0]['a'] < $a[0]['a'] - 5, 'zweites (leiseres) Album: Album-Wert ' . json_encode($b[0]['a'] ?? null) . ' LUFS');
+echo 'Vorrang-Liste jetzt: ' . json_encode($v) . "\n";
 
 // 3) Schätzung, sobald genug Alben gemessen sind
 while (lh_laeuft()) {

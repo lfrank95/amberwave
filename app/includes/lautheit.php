@@ -300,11 +300,13 @@ function lh_stapel(int $sekunden = 50): int
                 JOIN tracks t ON t.id = d.track_id JOIN datentraeger m ON m.id = t.datentraeger_id
                 WHERE d.lautheit_am IS NULL ORDER BY m.edition_id, d.id LIMIT 200');
         }
+        // zwei Platzhalter-Sätze: echte Prepared Statements erlauben keinen Namen zweimal
         [$in, $p] = db_in($v, 'vr');
+        [$in2, $p2] = db_in($v, 'vw');
         return db_alle("SELECT d.id, d.pfad, m.edition_id FROM dateien d
             JOIN tracks t ON t.id = d.track_id JOIN datentraeger m ON m.id = t.datentraeger_id
-            WHERE d.lautheit_am IS NULL" . ($nurVorrang ? " AND m.edition_id IN {$in}" : '') . "
-            ORDER BY (m.edition_id IN {$in}) DESC, m.edition_id, t.datentraeger_id, t.pos, d.id LIMIT 200", $p);
+            WHERE d.lautheit_am IS NULL" . ($nurVorrang ? " AND m.edition_id IN {$in2}" : '') . "
+            ORDER BY (m.edition_id IN {$in}) DESC, m.edition_id, t.datentraeger_id, t.pos, d.id LIMIT 200", $nurVorrang ? $p + $p2 : $p);
     };
     $warteschlange = $offen();
     $vergeben = [];
