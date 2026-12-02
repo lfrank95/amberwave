@@ -1995,21 +1995,37 @@ async function kontoAktion(app, k, aktion, anker, nachher) {
 // MusicBrainz-Vergleich
 // ---------------------------------------------------------------------------------------------
 
+/** Langer Dateiname: in der Mitte kürzen – Anfang und Ende samt Endung bleiben lesbar */
+function dateinameKurz(d) {
+  const n = String(d || '');
+  if (n.length <= 30) return `<span class="mbv-dn"><span class="mbv-dn-a">${h(n)}</span></span>`;
+  return `<span class="mbv-dn" title="${h(n)}"><span class="mbv-dn-a">${h(n.slice(0, -22))}</span><span class="mbv-dn-e">${h(n.slice(-22))}</span></span>`;
+}
+
 async function vergleichZeigen(app, ed, mbid) {
   let daten = null;
   let abbildung = null;   // von Hand angepasste Zuordnung { track_id: MusicBrainz-Index | null }, null = automatisch
-  let aufgenommen = null; // Klick-Variante (Touch/Tastatur): Datei, die gerade „in der Hand“ ist
+  let aufgenommen = null; // Klick-Variante (Tastatur): Datei, die gerade „in der Hand“ ist
   let verschoben = [];    // zuletzt bewegte Dateien (kurz hervorgehoben)
   let auto = null;        // die automatische Zuordnung (zum Erkennen, welche Dateien von Hand verschoben wurden)
   let sperrenLoesen = false; // Haken: Sperren verschobener Dateien aufheben
+  let offen = null;       // Zeile, deren Auswahl „Welche Datei ist das?“ gerade offen ist
+  let hilfe = false;
+  let cover = 'fehlend';
   const d = dialog({
     titel: t('Vergleich mit MusicBrainz'),
     breit: true,
-    inhalt: '<div data-v><div class="lade"></div></div>',
+    inhalt: '<div data-v class="mbv-v"><div class="lade"></div></div>',
     knoepfe: [{ text: t('Abbrechen'), wert: 'abbrechen', art: 'zweit' }, { text: t('Diese Edition übernehmen'), wert: 'ok' }],
     beimOeffnen: async (el) => {
-      el.style.width = 'min(1040px, calc(100vw - 24px))';
-      const knopf = el.querySelector('.dialog-fuss button[value="ok"]');
+      el.classList.add('mbv');
+      el.style.width = '';
+      const v0 = el.querySelector('[data-v]');
+      const fuss = el.querySelector('.dialog-fuss');
+      const fussLinks = document.createElement('div');
+      fussLinks.className = 'mbv-fuss-links';
+      fuss.prepend(fussLinks);
+      const knopf = fuss.querySelector('button[value="ok"]');
       knopf.disabled = true;
       const laden = () => (abbildung
         ? api.post(`/admin/editionen/${ed.id}/mb-vergleich/${mbid}`, { zuordnung: abbildung })
@@ -2019,6 +2035,7 @@ async function vergleichZeigen(app, ed, mbid) {
       /** Datei `quelle` (track_id) auf die Zeile `zielIndex` legen; liegt dort schon eine Datei, tauschen beide */
       const verschieben = async (quelle, zielIndex) => {
         aufgenommen = null;
+        offen = null;
         const zeilen = daten.vergleich.zeilen;
         const ziel = zeilen[zielIndex];
         if (!ziel || (ziel.wir && ziel.wir.track_id === quelle)) { zeichnen(); return; }
@@ -2030,15 +2047,17 @@ async function vergleichZeigen(app, ed, mbid) {
         abbildung = m;
         await neuLaden();
       };
+      /** Datei von ihrem Platz nehmen (ohne Gegenstück) */
+      const loesen = async (tid) => { offen = null; const m = aktuelleAbbildung(); m[tid] = null; abbildung = m; verschoben = [tid]; await neuLaden(); };
       const neuLaden = async () => {
         knopf.disabled = true;
-        el.querySelector('.tabelle-scroll')?.classList.add('laedt');
+        el.querySelector('.mbv-scroll')?.classList.add('laedt');
         try {
           daten = await laden();
         } catch (e) {
           toast(e.message, 'fehler', 6000);
           abbildung = null;
-          try { daten = await laden(); } catch (e2) { el.querySelector('[data-v]').innerHTML = `<div class="fehler">${h(e2.message)}</div>`; return; }
+          try { daten = await laden(); } catch (e2) { v0.innerHTML = `<div class="fehler">${h(e2.message)}</div>`; return; }
         }
         zeichnen();
       };
@@ -2046,134 +2065,180 @@ async function vergleichZeigen(app, ed, mbid) {
         daten = await laden();
         auto = aktuelleAbbildung();
       } catch (e) {
-        el.querySelector('[data-v]').innerHTML = `<div class="fehler">${h(e.message)}</div>`;
+        v0.innerHTML = `<div class="fehler">${h(e.message)}</div>`;
         return;
       }
       /** Verschobene Dateien, deren Titel/Nummer von Hand gesperrt sind */
       const gesperrteVerschobene = () => (abbildung ? daten.vergleich.zeilen.filter((z) => z.wir && z.wir.gesperrt.length && (auto[z.wir.track_id] ?? null) !== (z.mb ? z.mb_i : null)) : []);
+      /** Länge der Datei minus Länge bei MusicBrainz in s (null = unbekannt) */
+      const differenz = (z) => (z.wir && z.mb && z.mb.laenge_ms && z.wir.laenge_ms ? Math.round((z.wir.laenge_ms - z.mb.laenge_ms) / 1000) : null);
+      const marke = (z) => {
+        const df = differenz(z);
+        const sek = df == null ? '' : `${df > 0 ? '+' : df < 0 ? '−' : '±'}${Math.abs(df)} s`;
+        if (z.status === 'gut') {
+          return z.titel_art === 'aehnlich'
+            ? `<span class="mbv-st gut" title="${h(t('Schreibweise etwas anders (Klammerzusatz, Satzzeichen …) – zählt als passend'))}">≈</span>`
+            : `<span class="mbv-st gut" title="${h(t('passt'))}">✓</span>`;
+        }
+        if (z.status === 'fehlt') return `<span class="mbv-st fehlt">${t('fehlt')}</span>`;
+        if (z.status === 'extra') return `<span class="mbv-st extra">${t('nur bei dir')}</span>`;
+        if (z.titel_gleich === false && (df == null || Math.abs(df) <= 5)) return `<span class="mbv-st abweichend">${t('Titel anders')}</span>`;
+        return `<span class="mbv-st ${z.status}" title="${h(z.titel_gleich === false ? t('Titel und Länge weichen ab') : t('Länge weicht ab'))}">${z.titel_gleich === false ? '≠ ' : ''}${sek}</span>`;
+      };
+      const sperrFelder = (w) => w.gesperrt.map((f) => ({ titel: t('Titel ').trim(), kuenstler: t('Künstler ').trim(), nummer: t('Nummer') }[f])).join(', ');
+      /** „Welche Datei ist das?“ bzw. „Welcher Titel ist das?“, sortiert nach passender Länge */
+      const wahl = (z, i) => {
+        const v = daten.vergleich;
+        const nah = (a, b) => (a && b ? Math.round((a - b) / 1000) : null);
+        const dTxt = (x) => (x == null ? '' : `<span class="mbv-k-d ${Math.abs(x) <= 3 ? 'nah' : ''}">${x > 0 ? '+' : x < 0 ? '−' : '±'}${Math.abs(x)} s</span>`);
+        if (z.mb) {
+          const ref = z.mb.laenge_ms;
+          const kand = v.zeilen.map((q, j) => ({ q, j })).filter(({ q }) => q.wir)
+            .sort((a, b) => Math.abs(nah(a.q.wir.laenge_ms, ref) ?? 1e9) - Math.abs(nah(b.q.wir.laenge_ms, ref) ?? 1e9));
+          return `<div class="mbv-wahl" role="listbox" aria-label="${h(t('Datei für „{titel}“ wählen', { titel: z.mb.titel }))}">
+            <div class="mbv-wahl-kopf"><b>${t('Welche Datei ist Titel {n}?', { n: h(z.mb.nummer || z.mb.pos) })}</b><span>${ref ? t('sortiert nach Länge – MusicBrainz: {zeit}', { zeit: dauer(ref) }) : ''}</span></div>
+            <div class="mbv-wahl-liste">${kand.map(({ q, j }) => `<button type="button" class="mbv-k${j === i ? ' akt' : ''}" data-nimm="${q.wir.track_id}" data-auf="${i}">
+              <span class="mbv-k-t">${h(q.wir.titel)}</span>
+              <span class="mbv-k-u"><span class="mbv-zeit">${dauer(q.wir.laenge_ms)}</span>${dTxt(nah(q.wir.laenge_ms, ref))}${dateinameKurz(q.wir.datei)}</span>
+              <span class="mbv-k-hier">${j === i ? t('jetzt hier') : q.mb ? t('Platz {n} · tauscht', { n: h(q.mb.nummer || q.mb.pos) }) : t('ohne Platz')}</span></button>`).join('')}
+              ${z.wir ? `<button type="button" class="mbv-k mbv-k-keine" data-loesen="${z.wir.track_id}"><span class="mbv-k-t">${t('Keine Datei')}</span><span class="mbv-k-u">${t('Titel wird als „Datei fehlt“ angelegt, die Datei steht dann unter „Nur bei dir“')}</span></button>` : ''}</div></div>`;
+        }
+        const ref = z.wir.laenge_ms;
+        const kand = v.zeilen.map((q, j) => ({ q, j })).filter(({ q }) => q.mb)
+          .sort((a, b) => Math.abs(nah(ref, a.q.mb.laenge_ms) ?? 1e9) - Math.abs(nah(ref, b.q.mb.laenge_ms) ?? 1e9));
+        return `<div class="mbv-wahl" role="listbox" aria-label="${h(t('Titel für „{titel}“ wählen', { titel: z.wir.titel }))}">
+          <div class="mbv-wahl-kopf"><b>${t('Welcher Titel ist diese Datei?')}</b><span>${t('sortiert nach Länge – deine Datei: {zeit}', { zeit: dauer(ref) })}</span></div>
+          <div class="mbv-wahl-liste">${kand.map(({ q, j }) => `<button type="button" class="mbv-k" data-nimm="${z.wir.track_id}" data-auf="${j}">
+            <span class="mbv-k-t">${h(String(q.mb.nummer || q.mb.pos).padStart(2, '0'))} · ${h(q.mb.titel)}</span>
+            <span class="mbv-k-u"><span class="mbv-zeit">${q.mb.laenge_ms ? dauer(q.mb.laenge_ms) : ''}</span>${dTxt(nah(ref, q.mb.laenge_ms))}</span>
+            <span class="mbv-k-hier">${q.wir ? t('belegt · tauscht') : t('frei')}</span></button>`).join('')}</div></div>`;
+      };
+      const zeile = (z, i) => {
+        const tid = z.wir ? z.wir.track_id : '';
+        const klassen = ['mbv-z', z.status, z.wir && verschoben.includes(z.wir.track_id) ? 'verschoben' : '', z.wir && aufgenommen === z.wir.track_id ? 'aufgenommen' : '', offen === i ? 'offen' : ''].filter(Boolean).join(' ');
+        const tauschKnopf = `<button type="button" class="mbv-tausch" data-oeffnen="${i}" aria-expanded="${offen === i}" title="${h(z.wir ? t('Andere Zuordnung wählen') : t('Datei zuordnen'))}" aria-label="${h(z.wir ? t('Andere Zuordnung wählen') : t('Datei zuordnen'))}">${icon('tauschen', 16)}</button>`;
+        const mb = z.mb
+          ? `<div class="mbv-mb"><div class="mbv-t" title="${h(z.mb.titel)}">${h(z.mb.titel)}</div><div class="mbv-u"><span class="mbv-zeit">${z.mb.laenge_ms ? dauer(z.mb.laenge_ms) : ''}</span>${z.mb.kuenstler && z.mb.kuenstler !== daten.edition.kuenstler ? `<span class="mbv-dn"><span class="mbv-dn-a">${h(z.mb.kuenstler)}</span></span>` : ''}</div></div>`
+          : `<div class="mbv-mb mbv-leer">${t('kein Gegenstück bei MusicBrainz')}</div>`;
+        const datei = z.wir
+          ? `<div class="mbv-dt" draggable="true" data-tid="${tid}"><button type="button" class="mbv-griff" data-griff="${tid}" aria-pressed="${aufgenommen === z.wir.track_id}" title="${h(t('Ziehen – oder anklicken und dann die Zielzeile anklicken'))}" aria-label="${h(t('Datei „{titel}“ einer anderen Zeile zuordnen', { titel: z.wir.titel }))}">${icon('griff', 14)}</button>
+            <div class="mbv-dt-in"><div class="mbv-t" title="${h(z.wir.titel)}">${h(z.wir.titel)}${z.wir.gesperrt.length ? ` <span class="mbv-schloss" title="${h(t('{felder} von Hand gesperrt – bleibt bei der Übernahme, wie es ist', { felder: sperrFelder(z.wir) }))}">${icon('schloss', 13)}</span>` : ''}</div>
+            <div class="mbv-u"><span class="mbv-zeit">${dauer(z.wir.laenge_ms)}</span>${dateinameKurz(z.wir.datei)}</div></div>${tauschKnopf}</div>`
+          : `<div class="mbv-dt mbv-leer"><span>${t('Keine Datei – wird als „Datei fehlt“ angelegt')}</span>${tauschKnopf}</div>`;
+        return `<li class="${klassen}" data-i="${i}"><span class="mbv-nr">${z.mb ? h(z.mb.nummer || z.mb.pos) : ''}</span>${mb}<span class="mbv-mitte">${marke(z)}</span>${datei}${offen === i ? wahl(z, i) : ''}</li>`;
+      };
+      const coverBild = (url, beschriftung, keins) => `<figure><div class="mbv-bild">${url ? `<img src="${h(url)}" alt="${h(beschriftung)}" data-cover-pruefen>` : h(keins)}</div><figcaption>${h(beschriftung)}</figcaption></figure>`;
       const zeichnen = () => {
         const v = daten.vergleich;
-        const s = v.zusammenfassung;
         const e = daten.edition;
-        const coverWahl = el.querySelector('[name="cover"]')?.value;
-        const scroll = el.querySelector('.tabelle-scroll')?.scrollTop || 0;
-        const zeile = (z, i) => {
-          const tid = z.wir ? z.wir.track_id : '';
-          const klassen = ['vergleich-zeile', z.status, z.wir && verschoben.includes(z.wir.track_id) ? 'verschoben' : '', z.wir && aufgenommen === z.wir.track_id ? 'aufgenommen' : ''].filter(Boolean).join(' ');
-          return `<tr class="${klassen}" data-i="${i}">
-        <td><small>${z.mb ? h(z.mb.nummer || z.mb.pos) : ''}</small></td>
-        <td class="vergleich-datei" ${z.wir ? `draggable="true" data-tid="${tid}"` : ''}>${z.wir ? `<div class="vergleich-datei-in"><button type="button" class="vergleich-griff" data-griff="${tid}" aria-pressed="${aufgenommen === z.wir.track_id}" title="${t('Ziehen – oder anklicken und dann die Zielzeile anklicken')}" aria-label="${h(t('Datei „{titel}“ einer anderen Zeile zuordnen', { titel: z.wir.titel }))}">⠿</button><span>${h(z.wir.titel)}${z.wir.gesperrt.length ? ` <span class="vergleich-schloss" title="${h(t('{felder} von Hand gesperrt – bleibt bei der Übernahme, wie es ist', { felder: z.wir.gesperrt.map((f) => ({ titel: t('Titel ').trim(), kuenstler: t('Künstler ').trim(), nummer: t('Nummer') }[f])).join(', ') }))}">🔒</span>` : ''}<br><small>${h(z.wir.datei || '')}</small></span></div>` : `<small>${t('– keine Datei –')}</small>`}${z.mb ? `<select class="vergleich-wahl" data-datei="${i}" aria-label="${h(t('Welche Datei ist „{titel}“?', { titel: z.mb.titel }))}"><option value="-1" ${z.wir ? '' : 'selected'}>${t('– keine Datei –')}</option>${v.zeilen.filter((q) => q.wir).map((q) => `<option value="${q.wir.track_id}" ${z.wir && z.wir.track_id === q.wir.track_id ? 'selected' : ''}>${h(q.wir.datei || q.wir.titel)} (${h(dauer(q.wir.laenge_ms))})</option>`).join('')}</select>` : ''}${z.mb ? '' : `<select class="vergleich-wahl" data-wahl="${tid}" aria-label="${h(t('Welcher Titel ist „{titel}“?', { titel: z.wir.titel }))}"><option value="-1" ${z.mb ? '' : 'selected'}>${t('– nicht zugeordnet –')}</option>${v.zeilen.filter((q) => q.mb).map((q) => `<option value="${q.mb_i}" ${z.mb && z.mb_i === q.mb_i ? 'selected' : ''}>${h(String(q.mb.nummer || q.mb.pos).padStart(2, '0'))} · ${h(q.mb.titel)}${q.wir && q.wir.track_id !== z.wir.track_id ? t(' (tauscht)') : ''}</option>`).join('')}</select>`}</td>
-        <td class="zahl">${z.wir ? dauer(z.wir.laenge_ms) : ''}</td>
-        <td>${z.mb ? `${h(z.mb.titel)}${z.mb.kuenstler && z.mb.kuenstler !== e.kuenstler ? `<br><small>${h(z.mb.kuenstler)}</small>` : ''}` : `<small>${t('– nicht bei MusicBrainz –')}</small>`}</td>
-        <td class="zahl">${z.mb && z.mb.laenge_ms ? dauer(z.mb.laenge_ms) : ''}</td>
-        <td><span class="vergleich-marke">${{ gut: '✓', abweichend: z.titel_gleich === false ? t('Titel anders') : `±${z.diff_sek} s`, falsch: `±${z.diff_sek} s`, fehlt: t('fehlt bei dir'), extra: t('zusätzlich') }[z.status]}</span></td></tr>`;
-        };
-        const coverBox = (url, beschriftung, keins) => `<figure style="margin:0;width:150px;text-align:center"><div style="width:150px;height:150px;border-radius:10px;overflow:hidden;background:rgba(255,181,71,.12);display:grid;place-items:center;padding:6px">
-          ${url ? `<img src="${h(url)}" alt="${h(beschriftung)}" data-cover-pruefen style="width:100%;height:100%;object-fit:cover;margin:-6px">` : `<small class="hinweis">${keins}</small>`}</div>
-          <figcaption style="font-size:.8rem;color:var(--text-muted);margin-top:5px">${beschriftung}</figcaption></figure>`;
-        el.querySelector('[data-v]').innerHTML = `
-        <div style="display:flex;flex-wrap:wrap;gap:12px 18px;margin-bottom:12px">
-        ${coverBox(ed.cover, t('Dein Cover'), t('Kein Cover'))}${coverBox(daten.cover_mb, t('Cover bei MusicBrainz'), t('Keins bei MusicBrainz'))}
-        <div style="flex:1 1 320px;min-width:0">
-        <div style="display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;margin-bottom:10px">
-          <b style="font-size:1.05rem">${h(e.titel)}</b><span class="hinweis">${h(e.kuenstler)}</span>
-          <span class="marke">${h([mbDatum(e.datum), land(e.land), e.format].filter(Boolean).join(' · '))}</span>
-          ${e.labels ? `<span class="hinweis" style="font-size:.85rem">${h(e.labels)}</span>` : ''}
-          <a href="${h(daten.link)}" target="_blank" rel="noopener" style="margin-left:auto;font-size:.85rem">${t('bei MusicBrainz ansehen ↗')}</a>
+        const scrollEl = el.matches(':has(.mbv-scroll)') && matchMedia('(max-width: 767px)').matches ? el.querySelector('.dialog-inhalt') : el.querySelector('.mbv-scroll');
+        const scroll = scrollEl?.scrollTop || 0;
+        const zaehl = { gut: 0, abweichend: 0, falsch: 0, fehlt: 0, extra: 0 };
+        v.zeilen.forEach((z) => { zaehl[z.status] = (zaehl[z.status] || 0) + 1; });
+        const haupt = [];
+        const nurDu = [];
+        v.zeilen.forEach((z, i) => (z.mb ? haupt : nurDu).push(zeile(z, i)));
+        const art = { reihe: t('der Reihe nach zugeordnet'), namen: t('nach Namen zugeordnet'), hand: t('von Hand zugeordnet') }[v.zuordnung] || t('nach Nummern zugeordnet');
+        const g = gesperrteVerschobene();
+        const meta = [mbDatum(e.datum), land(e.land), e.format].filter(Boolean).map((x) => `<span>${h(x)}</span>`).join('')
+          + (e.labels ? `<span class="mbv-label" title="${h(e.labels)}">${h(e.labels)}</span>` : '')
+          + (daten.mitwirkende ? `<span>${t('{n} Mitwirkende', { n: daten.mitwirkende })}</span>` : '');
+        v0.innerHTML = `
+        <div class="mbv-album">
+          <div class="mbv-cover">${coverBild(ed.cover, t('deins'), t('Kein Cover'))}${coverBild(daten.cover_mb, 'MusicBrainz', t('Keins bei MusicBrainz'))}</div>
+          <div class="mbv-titel"><h4 title="${h(e.titel)}">${h(e.titel)}</h4><div class="mbv-wer" title="${h(e.kuenstler)}">${h(e.kuenstler)}</div><div class="mbv-meta">${meta}</div></div>
+          <a class="mbv-link" href="${h(daten.link)}" target="_blank" rel="noopener">${icon('extern', 16)} MusicBrainz</a>
         </div>
-        <div class="pillen" style="margin-bottom:12px">
-          <span class="pille" style="cursor:default">${t('{n} passen', { n: s.passend })}</span>
-          ${s.abweichend ? `<span class="pille" style="cursor:default;border-color:rgba(255,181,71,.6)">${t('{n} weichen ab', { n: s.abweichend })}</span>` : ''}
-          ${s.fehlt ? `<span class="pille" style="cursor:default">${t('{n} fehlen bei dir', { n: s.fehlt })}</span>` : ''}
-          ${s.extra ? `<span class="pille" style="cursor:default;border-color:rgba(255,107,107,.6)">${t('{n} ohne Gegenstück', { n: s.extra })}</span>` : ''}
-          <span class="pille" style="cursor:default">${t('größte Abweichung {n} s', { n: s.max_diff_sek })}</span>
-          <span class="pille" style="cursor:default">${t('{n} Mitwirkende', { n: daten.mitwirkende })}</span>
-          ${v.zuordnung === 'reihe' ? `<span class="pille" style="cursor:default">${t('Zuordnung der Reihe nach')}</span>` : ''}
-          ${v.zuordnung === 'namen' ? `<span class="pille" style="cursor:default">${t('Zuordnung nach Namen')}</span>` : ''}
-          ${v.zuordnung === 'hand' ? `<span class="pille" style="cursor:default;border-color:rgba(255,181,71,.6)">${t('Von Hand zugeordnet')}</span>` : ''}
+        <div class="mbv-bilanz">
+          <div class="mbv-balken" aria-hidden="true">${['gut', 'abweichend', 'falsch', 'fehlt', 'extra'].filter((k) => zaehl[k]).map((k) => `<i class="${k}" style="flex:${zaehl[k]}"></i>`).join('')}</div>
+          <div class="mbv-legende">
+            ${zaehl.gut ? `<span class="mbv-p gut"><span>${t('<b>{n}</b> passen', { n: zaehl.gut })}</span></span>` : ''}
+            ${zaehl.abweichend ? `<span class="mbv-p abweichend"><span>${t('<b>{n}</b> weichen ab', { n: zaehl.abweichend })}</span></span>` : ''}
+            ${zaehl.falsch ? `<span class="mbv-p falsch"><span>${t('<b>{n}</b> passen nicht', { n: zaehl.falsch })}</span></span>` : ''}
+            ${zaehl.fehlt ? `<span class="mbv-p fehlt"><span>${t('<b>{n}</b> fehlen bei dir', { n: zaehl.fehlt })}</span></span>` : ''}
+            ${zaehl.extra ? `<span class="mbv-p extra"><span>${t('<b>{n}</b> nur bei dir', { n: zaehl.extra })}</span></span>` : ''}
+            <span class="mbv-rechts"><span class="mbv-chip info${v.zuordnung === 'hand' ? ' hand' : ''}">${art}</span>
+              ${abbildung ? `<button type="button" class="mbv-chip" data-auto>${t('Automatisch zuordnen')}</button>` : ''}
+              <button type="button" class="mbv-chip" data-leeren>${t('Zuordnung leeren')}</button>
+              <a class="mbv-rund mbv-link-klein" href="${h(daten.link)}" target="_blank" rel="noopener" title="${h(t('bei MusicBrainz ansehen'))}" aria-label="${h(t('bei MusicBrainz ansehen'))}">${icon('extern', 15)}</a>
+              <button type="button" class="mbv-rund" data-hilfe aria-expanded="${hilfe}" title="${h(t('So ordnest du zu'))}" aria-label="${h(t('So ordnest du zu'))}">${icon('frage', 15)}</button></span>
+          </div>
+          ${hilfe ? `<p class="mbv-hilfe-text">${t('Links steht das Release bei MusicBrainz – seine Reihenfolge bleibt, deine Dateien passen sich an. Passt eine Zuordnung nicht, tippe in der Zeile auf ⇄ und wähle die richtige Datei, oder zieh die Datei am Griff auf die Zeile. Liegt dort schon eine Datei, tauschen beide. ≈ heißt: gleicher Titel, nur anders geschrieben. Mit „Zuordnung leeren“ fängst du von vorn an. Genau diese Zuordnung wird beim Übernehmen verwendet.')}</p>` : ''}
         </div>
-        <p class="hinweis" style="margin:0;font-size:.85rem">${t('Passt die Zuordnung nicht, wähle in der Zeile des MusicBrainz-Titels, welche deiner Dateien das ist (die Reihenfolge des Releases bleibt, deine Dateien passen sich an) – oder zieh die Datei (⠿) auf die Zeile. Liegt dort schon eine Datei, tauschen beide. Mit „Zuordnung leeren“ fängst du von vorn an; nicht zugeordnete Dateien stehen unten in der Liste. Genau diese Zuordnung wird beim Übernehmen verwendet.')}
-          ${abbildung ? `<button type="button" class="pille" data-auto style="margin-left:6px">${t('Automatisch zuordnen')}</button>` : ''}
-          <button type="button" class="pille" data-leeren style="margin-left:6px">${t('Zuordnung leeren')}</button></p>
-        </div></div>
-        <div class="tabelle-scroll" style="max-height:52vh"><table class="vergleich${aufgenommen !== null ? ' ablegen' : ''}"><thead><tr><th>#</th><th>${t('Deine Datei')}</th><th></th><th>MusicBrainz</th><th></th><th></th></tr></thead><tbody>${v.zeilen.map(zeile).join('')}</tbody></table></div>
-        ${(() => { const g = gesperrteVerschobene(); return g.length ? `<label class="checkbox-zeile vergleich-sperre"><input type="checkbox" name="sperren_loesen" value="1" data-sperren ${sperrenLoesen ? 'checked' : ''}> <span>${tn(g.length, '<b>{n} verschobene Datei hat von Hand gesperrte Angaben</b> (🔒). Sperre für sie aufheben, damit sie Titel und Nummer des neuen Platzes bekommt. Ohne Haken bleiben Titel und Nummer, wie du sie gesetzt hast.', '<b>{n} verschobene Dateien haben von Hand gesperrte Angaben</b> (🔒). Sperre für diese aufheben, damit sie Titel und Nummer des neuen Platzes bekommen. Ohne Haken bleiben Titel und Nummer, wie du sie gesetzt hast.')}</span></label>` : ''; })()}
-        <div class="form-zeilen" style="margin-top:10px">
-          <div><label>Cover</label><select name="cover">
-            <option value="fehlend">${t('Nur übernehmen, wenn keins vorhanden ist')}</option>
-            <option value="immer" ${daten.cover_moeglich ? '' : 'disabled'}>${t('Von MusicBrainz übernehmen')}${daten.cover_moeglich ? '' : t(' (keins vorhanden)')}</option>
-            <option value="nie">${t('Eigenes Cover behalten')}</option></select></div>
-          <div><label>${t('Wird übernommen')}</label><p class="hinweis" style="margin:4px 0 0;font-size:.88rem">${t('Album, Edition, Titel, Künstler mit allen Beteiligten, Label, Genres{g}. Gesperrte Felder bleiben, wie sie sind.{f}', { g: daten.genres.length ? ` (${h(daten.genres.join(', '))})` : '', f: s.fehlt ? ' ' + t('Fehlende Titel werden ergänzt und als „Datei fehlt“ angezeigt.') : '' })}</p></div>
-        </div>`;
-        if (coverWahl) { const sel = el.querySelector('[name="cover"]'); if (sel && !sel.querySelector(`option[value="${coverWahl}"]`)?.disabled) sel.value = coverWahl; }
-        const box = el.querySelector('.tabelle-scroll');
-        box.scrollTop = scroll;
+        <div class="mbv-kopfzeile" aria-hidden="true"><span></span><span>MusicBrainz</span><span></span><span>${t('Deine Datei')}</span></div>
+        <div class="mbv-scroll"><ol class="mbv-liste${aufgenommen !== null ? ' ablegen' : ''}">${haupt.join('')}</ol>
+          ${nurDu.length ? `<div class="mbv-gruppe">${t('Nur bei dir · {n}', { n: nurDu.length })}</div><ol class="mbv-liste${aufgenommen !== null ? ' ablegen' : ''}">${nurDu.join('')}</ol>` : ''}</div>
+        ${g.length ? `<label class="mbv-sperre"><input type="checkbox" name="sperren_loesen" value="1" data-sperren ${sperrenLoesen ? 'checked' : ''}><span>${tn(g.length, '<b>{n} verschobene Datei hat von Hand gesperrte Angaben</b> (🔒). Sperre für sie aufheben, damit sie Titel und Nummer des neuen Platzes bekommt. Ohne Haken bleiben Titel und Nummer, wie du sie gesetzt hast.', '<b>{n} verschobene Dateien haben von Hand gesperrte Angaben</b> (🔒). Sperre für diese aufheben, damit sie Titel und Nummer des neuen Platzes bekommen. Ohne Haken bleiben Titel und Nummer, wie du sie gesetzt hast.')}</span></label>` : ''}`;
+        if (cover === 'immer' && !daten.cover_moeglich) cover = 'fehlend';
+        fussLinks.innerHTML = `
+          <div class="mbv-cover-wahl"><span>${t('Cover')}</span><input type="hidden" name="cover" value="${cover}"><span class="mbv-seg" role="group" aria-label="${h(t('Cover'))}">
+            ${[['fehlend', t('falls keins da')], ['immer', 'MusicBrainz'], ['nie', t('meins behalten')]].map(([w, txt]) => `<button type="button" data-cover="${w}" aria-pressed="${cover === w}" ${w === 'immer' && !daten.cover_moeglich ? `disabled title="${h(t('Keins bei MusicBrainz'))}"` : ''}>${h(txt)}</button>`).join('')}</span></div>
+          <div class="mbv-was">${t('Übernommen werden Album, Edition, Titel, Künstler mit allen Beteiligten, Label und Genres{g}. Gesperrte Felder bleiben, wie sie sind.{f}', { g: daten.genres.length ? ` (${h(daten.genres.join(', '))})` : '', f: zaehl.fehlt ? ' ' + t('Fehlende Titel werden ergänzt und als „Datei fehlt“ angezeigt.') : '' })}</div>`;
+        const neuScroll = matchMedia('(max-width: 767px)').matches ? el.querySelector('.dialog-inhalt') : el.querySelector('.mbv-scroll');
+        if (neuScroll) neuScroll.scrollTop = scroll;
         // Lädt ein Bild nicht (Cover Art Archive nicht erreichbar), statt des kaputten Symbols einen Hinweis zeigen
-        el.querySelectorAll('[data-cover-pruefen]').forEach((i) => i.addEventListener('error', () => i.replaceWith(Object.assign(document.createElement('small'), { className: 'hinweis', textContent: t('Nicht ladbar') }))));
-        el.querySelector('[data-auto]')?.addEventListener('click', () => { abbildung = null; verschoben = []; aufgenommen = null; sperrenLoesen = false; neuLaden(); });
-        el.querySelector('[data-sperren]')?.addEventListener('change', (ev) => { sperrenLoesen = ev.target.checked; });
-        el.querySelector('[data-leeren]')?.addEventListener('click', () => { abbildung = Object.fromEntries(Object.keys(aktuelleAbbildung()).map((k) => [k, null])); verschoben = []; aufgenommen = null; neuLaden(); });
-        el.querySelectorAll('select[data-datei]').forEach((sel) => sel.addEventListener('change', async () => {
-          const i = Number(sel.dataset.datei);
-          const tid = Number(sel.value);
-          if (tid < 0) {
-            const alt = daten.vergleich.zeilen[i].wir;
-            if (alt) { const m = aktuelleAbbildung(); m[alt.track_id] = null; abbildung = m; verschoben = [alt.track_id]; await neuLaden(); }
-            return;
-          }
-          await verschieben(tid, i);
-        }));
-        el.querySelectorAll('select[data-wahl]').forEach((sel) => sel.addEventListener('change', async () => {
-          const tid = Number(sel.dataset.wahl);
-          const wert = Number(sel.value);
-          if (wert < 0) { const m = aktuelleAbbildung(); m[tid] = null; abbildung = m; verschoben = [tid]; await neuLaden(); return; }
-          const i = daten.vergleich.zeilen.findIndex((q) => q.mb && q.mb_i === wert);
-          if (i >= 0) await verschieben(tid, i);
-        }));
-        // Ziehen (Maus) …
-        const tabelle = box.querySelector('table');
-        let ueber = null;
-        const ueberWeg = () => { ueber?.classList.remove('ueber'); ueber = null; };
-        tabelle.addEventListener('dragstart', (ev) => {
-          const td = ev.target.closest?.('td[data-tid]');
-          if (!td) { ev.preventDefault(); return; }
-          ev.dataTransfer.setData('text/plain', td.dataset.tid);
-          ev.dataTransfer.effectAllowed = 'move';
-          td.closest('tr').classList.add('zieht');
-        });
-        tabelle.addEventListener('dragend', () => { ueberWeg(); tabelle.querySelectorAll('.zieht').forEach((t) => t.classList.remove('zieht')); });
-        tabelle.addEventListener('dragover', (ev) => {
-          const tr = ev.target.closest('tr[data-i]');
-          if (!tr) return;
-          ev.preventDefault();
-          ev.dataTransfer.dropEffect = 'move';
-          if (ueber !== tr) { ueberWeg(); ueber = tr; tr.classList.add('ueber'); }
-        });
-        tabelle.addEventListener('dragleave', (ev) => { if (!tabelle.contains(ev.relatedTarget)) ueberWeg(); });
-        tabelle.addEventListener('drop', (ev) => {
-          const tr = ev.target.closest('tr[data-i]');
-          const quelle = Number(ev.dataTransfer.getData('text/plain'));
-          ueberWeg();
-          if (!tr || !quelle) return;
-          ev.preventDefault();
-          verschieben(quelle, Number(tr.dataset.i));
-        });
-        // … oder anklicken und ablegen (Touch, Tastatur)
-        tabelle.addEventListener('click', (ev) => {
-          const griff = ev.target.closest('[data-griff]');
-          if (griff) {
-            const tid = Number(griff.dataset.griff);
-            aufgenommen = aufgenommen === tid ? null : tid;
-            verschoben = [];
-            zeichnen();
-            return;
-          }
-          const tr = ev.target.closest('tr[data-i]');
-          if (aufgenommen !== null && tr) verschieben(aufgenommen, Number(tr.dataset.i));
-        });
+        el.querySelectorAll('[data-cover-pruefen]').forEach((i) => i.addEventListener('error', () => { i.parentElement.textContent = t('Nicht ladbar'); }));
         knopf.disabled = false;
-        knopf.textContent = (s.falsch || s.extra > 0 || s.abweichend > s.passend) ? t('Trotzdem übernehmen') : t('Diese Edition übernehmen');
+        knopf.textContent = (zaehl.falsch || zaehl.extra > 0 || zaehl.abweichend > zaehl.gut) ? t('Trotzdem übernehmen') : t('Diese Edition übernehmen');
+        if (offen !== null) el.querySelector('.mbv-z.offen .mbv-k.akt, .mbv-z.offen .mbv-k')?.focus({ preventScroll: true });
       };
+      // Bedienung (einmal am Fenster, überlebt das Neuzeichnen)
+      v0.addEventListener('click', (ev) => {
+        const ziel = ev.target;
+        if (ziel.closest('[data-auto]')) { abbildung = null; verschoben = []; aufgenommen = null; offen = null; sperrenLoesen = false; neuLaden(); return; }
+        if (ziel.closest('[data-leeren]')) { abbildung = Object.fromEntries(Object.keys(aktuelleAbbildung()).map((k) => [k, null])); verschoben = []; aufgenommen = null; offen = null; neuLaden(); return; }
+        if (ziel.closest('[data-hilfe]')) { hilfe = !hilfe; zeichnen(); return; }
+        const oeffnen = ziel.closest('[data-oeffnen]');
+        if (oeffnen) { const i = Number(oeffnen.dataset.oeffnen); offen = offen === i ? null : i; aufgenommen = null; verschoben = []; zeichnen(); return; }
+        const nimm = ziel.closest('[data-nimm]');
+        if (nimm) { verschieben(Number(nimm.dataset.nimm), Number(nimm.dataset.auf)); return; }
+        const los = ziel.closest('[data-loesen]');
+        if (los) { loesen(Number(los.dataset.loesen)); return; }
+        const griff = ziel.closest('[data-griff]');
+        if (griff) { const tid = Number(griff.dataset.griff); aufgenommen = aufgenommen === tid ? null : tid; offen = null; verschoben = []; zeichnen(); return; }
+        const li = ziel.closest('.mbv-z[data-i]');
+        if (aufgenommen !== null && li && !ziel.closest('.mbv-wahl')) verschieben(aufgenommen, Number(li.dataset.i));
+      });
+      v0.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && (offen !== null || aufgenommen !== null)) { ev.preventDefault(); ev.stopPropagation(); offen = null; aufgenommen = null; zeichnen(); }
+      });
+      v0.addEventListener('change', (ev) => { if (ev.target.matches('[data-sperren]')) sperrenLoesen = ev.target.checked; });
+      // Enter auf einem Cover-Knopf wählt ihn (sonst würde der Dialog es als „Übernehmen“ verstehen)
+      fussLinks.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.closest('[data-cover]')) { ev.preventDefault(); ev.stopPropagation(); ev.target.click(); } });
+      fussLinks.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-cover]');
+        if (!b || b.disabled) return;
+        cover = b.dataset.cover;
+        fussLinks.querySelectorAll('[data-cover]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+        fussLinks.querySelector('[name="cover"]').value = cover;
+      });
+      // Ziehen (Maus)
+      let ueber = null;
+      const ueberWeg = () => { ueber?.classList.remove('ueber'); ueber = null; };
+      v0.addEventListener('dragstart', (ev) => {
+        const dt = ev.target.closest?.('.mbv-dt[data-tid]');
+        if (!dt) { ev.preventDefault(); return; }
+        ev.dataTransfer.setData('text/plain', dt.dataset.tid);
+        ev.dataTransfer.effectAllowed = 'move';
+        dt.closest('.mbv-z').classList.add('zieht');
+      });
+      v0.addEventListener('dragend', () => { ueberWeg(); v0.querySelectorAll('.zieht').forEach((x) => x.classList.remove('zieht')); });
+      v0.addEventListener('dragover', (ev) => {
+        const li = ev.target.closest('.mbv-z[data-i]');
+        if (!li) return;
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = 'move';
+        if (ueber !== li) { ueberWeg(); ueber = li; li.classList.add('ueber'); }
+      });
+      v0.addEventListener('dragleave', (ev) => { if (!v0.contains(ev.relatedTarget)) ueberWeg(); });
+      v0.addEventListener('drop', (ev) => {
+        const li = ev.target.closest('.mbv-z[data-i]');
+        const quelle = Number(ev.dataTransfer.getData('text/plain'));
+        ueberWeg();
+        if (!li || !quelle) return;
+        ev.preventDefault();
+        verschieben(quelle, Number(li.dataset.i));
+      });
       zeichnen();
     },
   });

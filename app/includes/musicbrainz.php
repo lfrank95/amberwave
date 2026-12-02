@@ -587,12 +587,18 @@ function mb_titel_kandidaten(string $roh): array
         $teile[] = $stueck;
     }
     $teile = array_merge($teile, [implode(' ', array_slice(preg_split('/\s+[-–—]\s+/u', $s) ?: [], 1))]);
+    // Klassik: „Werk: Satz“ – der Satz allein (MusicBrainz nennt oft nur ihn, Tags oft beides)
+    if (preg_match('/^.{4,}?:\s+(.{4,})$/u', $s, $m)) {
+        $teile[] = $m[1];
+    }
     $aus = [];
     foreach ($teile as $t) {
         $t = preg_replace('/[\(\[\{][^\)\]\}]*[\)\]\}]/u', ' ', (string) $t) ?? $t;               // (Remaster), [Live] …
         $t = preg_replace('/\b(?:feat|ft|featuring)\b\.?.*$/iu', '', $t) ?? $t;                   // „feat. X“ und alles danach
         $t = preg_replace('/\b(?:19|20)\d{2}\s+remaster(?:ed)?\b|\bremaster(?:ed)?(?:\s+(?:19|20)\d{2})?\b|\bmono\b|\bstereo\b/iu', ' ', $t) ?? $t;
         $k = name_norm($t);
+        // übliche Abkürzungen ausschreiben: „Pt. 2“ = „Part 2“, „Vol. 3“ = „Volume 3“
+        $k = (string) preg_replace(['/\bpt\b/u', '/\bvol\b/u'], ['part', 'volume'], $k);
         if ($k !== '' && !in_array($k, $aus, true)) {
             $aus[] = $k;
         }
@@ -622,6 +628,27 @@ function mb_titel_aehnlich(string $a, string $b): float
     $lb = mb_substr($cb, 0, 200);
     $max = max(strlen($la), strlen($lb));
     return $max > 0 ? max(0.0, 1.0 - levenshtein($la, $lb) / $max) : 0.0;
+}
+
+/**
+ * Wie gut passt unser Titel zum MusicBrainz-Titel – für die Marke im Vergleich?
+ *   'gleich'   gleiche Schreibweise (nach name_norm)
+ *   'aehnlich' derselbe Titel, nur anders geschrieben: Klammerzusatz da oder nicht ((Live), [Remastered 2014], feat. …),
+ *              Apostrophe/Bindestriche/Satzzeichen, kleine Tippfehler, „Werk: Satz“ statt nur „Satz“
+ *   'anders'   wirklich ein anderer Titel
+ */
+function mb_titel_vergleich(string $wir, string $mb): string
+{
+    if (name_norm($wir) === name_norm($mb)) {
+        return 'gleich';
+    }
+    $best = 0.0;
+    foreach (mb_titel_kandidaten($wir) as $a) {
+        foreach (mb_titel_kandidaten($mb) as $b) {
+            $best = max($best, mb_titel_aehnlich($a, $b));
+        }
+    }
+    return $best >= 0.85 ? 'aehnlich' : 'anders';
 }
 
 /**
@@ -794,13 +821,15 @@ function mb_vergleich(int $editionId, array $rel, ?array $manuell = null): array
         $status = 'gut';
         $diff = null;
         $titel_gleich = null;
+        $titel_art = null;
         if ($w && $m) {
             $wl = (int) ($w['datei_ms'] ?? $w['laenge_ms'] ?? 0);
             if ($m['laenge_ms'] !== null && $wl > 0) {
                 $diff = (int) round(abs($wl - $m['laenge_ms']) / 1000);
                 $sum['max_diff_sek'] = max($sum['max_diff_sek'], $diff);
             }
-            $titel_gleich = name_norm((string) $w['titel']) === name_norm($m['titel']);
+            $titel_art = mb_titel_vergleich((string) $w['titel'], (string) $m['titel']);
+            $titel_gleich = $titel_art !== 'anders';
             if (($diff !== null && $diff > 5) || !$titel_gleich) {
                 $status = ($diff !== null && $diff > 15) ? 'falsch' : 'abweichend';
                 $sum['abweichend']++;
@@ -815,7 +844,7 @@ function mb_vergleich(int $editionId, array $rel, ?array $manuell = null): array
             $sum['extra']++;
         }
         $aus[] = [
-            'status' => $status, 'diff_sek' => $diff, 'titel_gleich' => $titel_gleich,
+            'status' => $status, 'diff_sek' => $diff, 'titel_gleich' => $titel_gleich, 'titel_art' => $titel_art,
             'wir' => $w ? ['track_id' => (int) $w['id'], 'disc' => (int) $w['disc'], 'pos' => (int) $w['pos'], 'titel' => $w['titel'],
                 'laenge_ms' => (int) ($w['datei_ms'] ?? $w['laenge_ms'] ?? 0), 'datei' => basename((string) $w['datei']),
                 'gesperrt' => array_values(array_filter(explode(',', (string) ($w['gesperrte_felder'] ?? '')), static fn($f) => in_array($f, ['titel', 'kuenstler', 'nummer'], true)))] : null,
