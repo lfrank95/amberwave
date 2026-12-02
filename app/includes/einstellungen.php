@@ -19,6 +19,8 @@ const EINSTELLUNGEN = [
     'smtp_tls_pruefen'      => ['env' => 'SMTP_TLS_PRUEFEN',      'standard' => '1',         'geheim' => false],
     'mail_ablauf_tage'      => ['env' => 'MAIL_ABLAUF_TAGE',      'standard' => '30',        'geheim' => false],
     'musicbrainz_user_agent'=> ['env' => 'MUSICBRAINZ_USER_AGENT','standard' => '',          'geheim' => false],
+    // Eigener MusicBrainz-Spiegel (musicbrainz-docker), z. B. http://192.168.1.10:5000 – leer = musicbrainz.org
+    'musicbrainz_server'    => ['env' => 'MUSICBRAINZ_URL',       'standard' => '',          'geheim' => false],
     'installation_id'       => ['env' => 'AMBERWAVE_INSTALLATION_ID','standard' => '',       'geheim' => false],
     'fanart_api_key'        => ['env' => 'FANART_API_KEY',        'standard' => '',          'geheim' => true],
     'claude_api_key'        => ['env' => 'CLAUDE_API_KEY',        'standard' => '',          'geheim' => true],

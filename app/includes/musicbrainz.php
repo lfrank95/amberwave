@@ -106,9 +106,33 @@ function http_holen(string $url, array $kopf = [], int $timeout = 20, int $max_b
     return ['status' => $status, 'body' => $puffer, 'typ' => $typ];
 }
 
-/** Takt: zwischen zwei MusicBrainz-Anfragen mindestens 1,1 Sekunden – auch über mehrere PHP-Prozesse hinweg. */
+/**
+ * Adresse der MusicBrainz-API (…/ws/2): ein eigener Spiegel aus den Einstellungen (oder MUSICBRAINZ_URL), sonst musicbrainz.org.
+ * „http://192.168.1.10:5000“ reicht – /ws/2 wird ergänzt.
+ */
+function mb_basis(): string
+{
+    $s = trim(einstellung('musicbrainz_server'));
+    if ($s === '' || !preg_match('#^https?://[^/\s]+#i', $s)) {
+        return (string) konfig()['quellen']['musicbrainz_url'];
+    }
+    $s = rtrim($s, '/');
+    return preg_match('#/ws/2$#', $s) ? $s : $s . '/ws/2';
+}
+
+/** Läuft die API auf einem eigenen Spiegel? Dann gibt es keine Mengenbegrenzung und keinen Takt. */
+function mb_eigener_server(): bool
+{
+    $host = strtolower((string) parse_url(mb_basis(), PHP_URL_HOST));
+    return $host !== '' && $host !== 'musicbrainz.org' && !str_ends_with($host, '.musicbrainz.org');
+}
+
+/** Takt: zwischen zwei MusicBrainz-Anfragen mindestens 1,1 Sekunden – auch über mehrere PHP-Prozesse hinweg (nicht beim eigenen Spiegel). */
 function mb_takt_warten(): void
 {
+    if (mb_eigener_server()) {
+        return;
+    }
     $ordner = konfig()['pfade']['cache'] . '/tmp';
     if (!is_dir($ordner)) {
         @mkdir($ordner, 0775, true);
@@ -145,7 +169,7 @@ function mb_cache_datei(string $url): string
 function mb_abfrage(string $pfad, array $param = [], int $ttl = 86400): array
 {
     $param['fmt'] = 'json';
-    $url = konfig()['quellen']['musicbrainz_url'] . '/' . ltrim($pfad, '/') . '?' . http_build_query($param, '', '&', PHP_QUERY_RFC3986);
+    $url = mb_basis() . '/' . ltrim($pfad, '/') . '?' . http_build_query($param, '', '&', PHP_QUERY_RFC3986);
     $cache = mb_cache_datei($url);
     if ($ttl > 0 && is_file($cache) && filemtime($cache) > time() - $ttl) {
         $d = json_decode((string) file_get_contents($cache), true);

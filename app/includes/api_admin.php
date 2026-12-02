@@ -293,7 +293,7 @@ function api_admin_konto_loeschen(array $admin, int $id): array
 // ---------- Einstellungen ----------
 
 const ADMIN_EINSTELLUNGEN = ['smtp_host', 'smtp_port', 'smtp_verschluesselung', 'smtp_benutzer', 'smtp_passwort', 'smtp_absender', 'smtp_absender_name', 'smtp_tls_pruefen',
-    'mail_ablauf_tage', 'scan_auto_stunden', 'kuenstler_standardnamen', 'erkennung_modus', 'auto_metadaten', 'auto_vorschau', 'nachtlauf_stunde', 'sicherung_stunde', 'sicherung_tage', 'sicherung_wochen', 'klang_aktiv', 'musicbrainz_user_agent', 'fanart_api_key', 'acoustid_api_key', 'claude_api_key', 'lidarr_url', 'lidarr_api_key',
+    'mail_ablauf_tage', 'scan_auto_stunden', 'kuenstler_standardnamen', 'erkennung_modus', 'auto_metadaten', 'auto_vorschau', 'nachtlauf_stunde', 'sicherung_stunde', 'sicherung_tage', 'sicherung_wochen', 'klang_aktiv', 'musicbrainz_user_agent', 'fanart_api_key', 'acoustid_api_key', 'claude_api_key', 'musicbrainz_server', 'lidarr_url', 'lidarr_api_key',
     'prowlarr_url', 'prowlarr_api_key', 'prowlarr_kategorien', 'sabnzbd_url', 'sabnzbd_api_key', 'sabnzbd_kategorie', 'download_ziel', 'download_nach_import', 'download_einsortieren', 'download_wav_flac',
     'download_haengt_min', 'download_weg_min', 'download_reiter', 'usenet_aktiv', 'musik_schreiben', 'update_hinweis', 'offline_qualitaet', 'downloads_erlaubt',
     'connect_qualitaet', 'connect_heim_original', 'connect_hoch_mbit', 'connect_runter_mbit', 'connect_nachts_frei', 'connect_heim_frei', 'connect_ordner'];
@@ -368,6 +368,9 @@ function api_admin_einstellungen_speichern(array $admin): array
         }
         if ($k === 'download_nach_import' && !in_array($w, ['behalten', 'loeschen'], true)) {
             throw new ApiFehler(t('Ungültiger Wert für „nach dem Import“.'));
+        }
+        if ($k === 'musicbrainz_server' && $w !== '' && !preg_match('#^https?://[^/\s]+(/[^\s]*)?$#i', $w)) {
+            throw new ApiFehler(t('MusicBrainz-Server: eine Adresse wie http://192.168.1.10:5000 – oder leer für musicbrainz.org.'));
         }
         if ($k === 'lidarr_url' && $w !== '' && !preg_match('#^https?://#', $w)) {
             throw new ApiFehler(t('Die Lidarr-Adresse muss mit http:// oder https:// beginnen.'));

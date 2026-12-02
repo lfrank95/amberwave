@@ -1,5 +1,5 @@
 {
- "quelle": "f61c69bed23dac8a855883dd7f6bfe3bd77950ba",
+ "quelle": "14ea6269ea757006a614124c70092b0a6c518d1d",
  "einstieg": "app.js",
  "start": [
   "app.js",
@@ -36,7 +36,7 @@
   "app.js",
   "ausgaenge_fenster-xcfd725a.js",
   "dashboard-p6dxwbch.js",
-  "einstellungen-ns462evj.js",
+  "einstellungen-nwr2fw7v.js",
   "federn-7g4jtjbq.js",
   "heimnetz-936s27mg.js",
   "nerd-hpa5wpzn.js",
@@ -64,7 +64,7 @@
   "app.js": 222029,
   "ausgaenge_fenster-xcfd725a.js": 164,
   "dashboard-p6dxwbch.js": 12490,
-  "einstellungen-ns462evj.js": 135247,
+  "einstellungen-nwr2fw7v.js": 135512,
   "federn-7g4jtjbq.js": 1112,
   "heimnetz-936s27mg.js": 243,
   "nerd-hpa5wpzn.js": 42202,
