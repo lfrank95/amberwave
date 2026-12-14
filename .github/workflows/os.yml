@@ -215,6 +215,12 @@ jobs:
           $gr.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           $bild.Save("$env:RUNNER_TEMP\bilder\ersteller-fortschritt.png")
           Get-Process | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
+          # WLAN-Fenster (mit Beispiel-Eingabe)
+          Start-Process $exe -ArgumentList '--alle-laufwerke', '--zeige-wlan'
+          Start-Sleep 8
+          $gr.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bild.Save("$env:RUNNER_TEMP\bilder\ersteller-wlan.png")
+          Get-Process | Where-Object { $_.Path -eq $exe } | Stop-Process -Force
       - name: Bild hochladen
         if: always()
         shell: bash

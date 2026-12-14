@@ -32,6 +32,7 @@
 #include <math.h>
 #include <string>
 #include <vector>
+#include <cwctype>
 
 using namespace Gdiplus;
 
@@ -50,8 +51,9 @@ using namespace Gdiplus;
 #define WM_QUELLE (WM_APP + 3)
 
 enum { S_WAHL, S_LAEUFT, S_FERTIG };
-enum { Z_NICHTS = 0, Z_MIN, Z_ZU, Z_LOS, Z_DATEI, Z_GITHUB, Z_BETA, Z_DLG_JA, Z_DLG_NEIN, Z_SCHLIESSEN, Z_WLAN, Z_STICK = 100 };
-enum { D_KEIN, D_LOESCHEN, D_INFO, D_ABBRECHEN };
+enum { Z_NICHTS = 0, Z_MIN, Z_ZU, Z_LOS, Z_DATEI, Z_GITHUB, Z_BETA, Z_DLG_JA, Z_DLG_NEIN, Z_SCHLIESSEN, Z_WLAN, Z_WLAN_AENDERN,
+       Z_F_SSID = 20, Z_F_PW, Z_F_ZEIGEN, Z_NETZ = 50, Z_STICK = 100 };   // Z_F_* und Z_NETZ+i: im WLAN-Fenster
+enum { D_KEIN, D_LOESCHEN, D_INFO, D_ABBRECHEN, D_WLAN };
 
 #define BREITE 720
 #define HOEHE 530
@@ -296,6 +298,29 @@ static std::string xml_wert(const std::string &x, const char *tag) {
   }
   return r;
 }
+static std::wstring w_aus_u8(const std::string &s) {
+  int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), NULL, 0);
+  std::wstring r(n > 0 ? n : 0, L'\0'); if (n > 0) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), (int)s.size(), &r[0], n);
+  return r;
+}
+static std::string u8_aus_w(const std::wstring &w) {
+  int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), NULL, 0, NULL, NULL);
+  std::string r(n > 0 ? n : 0, '\0'); if (n > 0) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), (int)w.size(), &r[0], n, NULL, NULL);
+  return r;
+}
+/** Schlüssel eines in Windows gespeicherten WLAN-Profils – 1 = brauchbar (offen oder mit Passwort, kein Firmen-WLAN) */
+static int profil_lesen(HANDLE h, const GUID *ifc, LPCWSTR profil, std::string &key) {
+  LPWSTR xmlw = NULL; DWORD flags = WLAN_PROFILE_GET_PLAINTEXT_KEY, zugriff = 0; int ok = 0;
+  if (WlanGetProfile(h, ifc, profil, NULL, &xmlw, &flags, &zugriff) != ERROR_SUCCESS) return 0;
+  std::string x = u8_aus_w(xmlw);
+  std::string auth = xml_wert(x, "authentication"), k2 = xml_wert(x, "keyMaterial"), prot = xml_wert(x, "protected");
+  int offen = auth == "open" && xml_wert(x, "encryption") == "none";
+  int psk = (auth.find("PSK") != std::string::npos || auth.find("SAE") != std::string::npos) && prot != "true" && k2.size() >= 8 && k2.size() <= 64;
+  if (offen || psk) { key = offen ? "" : k2; ok = 1; }
+  SecureZeroMemory(&x[0], x.size()); SecureZeroMemory(&k2[0], k2.size());
+  WlanFreeMemory(xmlw);
+  return ok;
+}
 /** WLAN, in dem der PC gerade ist, mit Schlüssel – 1 = gefunden (nur Heim-WLANs: offen oder mit Passwort) */
 static int wlan_lesen(void) {
   HANDLE h = NULL; DWORD ver = 0;
@@ -308,29 +333,86 @@ static int wlan_lesen(void) {
       DWORD gr = 0; PWLAN_CONNECTION_ATTRIBUTES ca = NULL; WLAN_OPCODE_VALUE_TYPE typ;
       if (WlanQueryInterface(h, &ii.InterfaceGuid, wlan_intf_opcode_current_connection, NULL, &gr, (PVOID *)&ca, &typ) != ERROR_SUCCESS) continue;
       DOT11_SSID &ss = ca->wlanAssociationAttributes.dot11Ssid;
-      std::string ssid((const char *)ss.ucSSID, ss.uSSIDLength);
-      LPWSTR xmlw = NULL; DWORD flags = WLAN_PROFILE_GET_PLAINTEXT_KEY, zugriff = 0;
-      if (ssid.size() && WlanGetProfile(h, &ii.InterfaceGuid, ca->strProfileName, NULL, &xmlw, &flags, &zugriff) == ERROR_SUCCESS) {
-        int n = WideCharToMultiByte(CP_UTF8, 0, xmlw, -1, NULL, 0, NULL, NULL);
-        std::string x(n > 0 ? n - 1 : 0, '\0'); if (n > 1) WideCharToMultiByte(CP_UTF8, 0, xmlw, -1, &x[0], n, NULL, NULL);
-        std::string auth = xml_wert(x, "authentication"), key = xml_wert(x, "keyMaterial"), prot = xml_wert(x, "protected");
-        int offen = auth == "open" && xml_wert(x, "encryption") == "none";
-        int psk = (auth.find("PSK") != std::string::npos || auth.find("SAE") != std::string::npos) && prot != "true" && key.size() >= 8 && key.size() <= 64;
-        if (offen || psk) { wlan_ssid8 = ssid; wlan_pw8 = offen ? "" : key; gefunden = 1; }
-        WlanFreeMemory(xmlw);
-      }
+      std::string ssid((const char *)ss.ucSSID, ss.uSSIDLength), key;
+      if (ssid.size() && profil_lesen(h, &ii.InterfaceGuid, ca->strProfileName, key)) { wlan_ssid8 = ssid; wlan_pw8 = key; gefunden = 1; }
       WlanFreeMemory(ca);
     }
     WlanFreeMemory(liste);
   }
   WlanCloseHandle(h, NULL);
-  if (gefunden) {
-    int n = MultiByteToWideChar(CP_UTF8, 0, wlan_ssid8.c_str(), (int)wlan_ssid8.size(), NULL, 0);
-    wlan_name.assign(n, L'\0'); MultiByteToWideChar(CP_UTF8, 0, wlan_ssid8.c_str(), (int)wlan_ssid8.size(), &wlan_name[0], n);
-    wlan_mitgeben = 1;
-  }
+  if (gefunden) { wlan_name = w_aus_u8(wlan_ssid8); wlan_mitgeben = 1; }
   return gefunden;
 }
+
+/* ---------- Anderes WLAN eingeben ----------
+   Für ein Gerät, das woanders steht als der PC, oder wenn der PC am Kabel hängt: Netze in Reichweite zur Auswahl
+   (bei in Windows gespeicherten steht das Passwort gleich drin), Name und Passwort lassen sich auch eintippen. */
+struct Netz { std::string ssid8; std::wstring name; int signal, offen, profil; std::wstring profilname; GUID ifc; };
+static std::vector<Netz> netze;
+static std::wstring e_ssid, e_pw;   // Eingabe im WLAN-Fenster
+static int wfokus = Z_F_SSID, pw_zeigen = 0, e_aus_windows = 0, caret_an = 1;
+
+static void netze_lesen(void) {
+  netze.clear();
+  HANDLE h = NULL; DWORD ver = 0;
+  if (WlanOpenHandle(2, NULL, &ver, &h) != ERROR_SUCCESS) return;
+  PWLAN_INTERFACE_INFO_LIST liste = NULL;
+  if (WlanEnumInterfaces(h, NULL, &liste) == ERROR_SUCCESS) {
+    for (DWORD i = 0; i < liste->dwNumberOfItems; i++) {
+      GUID gi = liste->InterfaceInfo[i].InterfaceGuid;
+      PWLAN_AVAILABLE_NETWORK_LIST al = NULL;
+      if (WlanGetAvailableNetworkList(h, &gi, 0, NULL, &al) != ERROR_SUCCESS) continue;
+      for (DWORD j = 0; j < al->dwNumberOfItems; j++) {
+        WLAN_AVAILABLE_NETWORK &a = al->Network[j];
+        if (!a.dot11Ssid.uSSIDLength || a.dot11BssType != dot11_BSS_type_infrastructure) continue;   // verborgen oder Ad-hoc
+        int algo = (int)a.dot11DefaultAuthAlgorithm;
+        int offen = algo == DOT11_AUTH_ALGO_80211_OPEN && !a.bSecurityEnabled;
+        int psk = algo == DOT11_AUTH_ALGO_RSNA_PSK || algo == DOT11_AUTH_ALGO_WPA_PSK || algo == 9;   // 9: WPA3-SAE
+        if (!offen && !psk) continue;   // Firmen-WLAN (802.1X) kann das Gerät nicht
+        std::string s((const char *)a.dot11Ssid.ucSSID, a.dot11Ssid.uSSIDLength);
+        Netz *n = NULL;
+        for (auto &x : netze) if (x.ssid8 == s) n = &x;
+        if (!n) { netze.push_back({s, w_aus_u8(s), 0, offen, 0, L"", gi}); n = &netze.back(); }
+        if ((int)a.wlanSignalQuality > n->signal) n->signal = (int)a.wlanSignalQuality;
+        if ((a.dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE) && a.strProfileName[0]) { n->profil = 1; n->profilname = a.strProfileName; n->ifc = gi; }
+      }
+      WlanFreeMemory(al);
+    }
+    WlanFreeMemory(liste);
+  }
+  WlanCloseHandle(h, NULL);
+  for (size_t i = 1; i < netze.size(); i++)   // gespeicherte zuerst, dann nach Empfang (stabil)
+    for (size_t j = i; j > 0; j--) {
+      const Netz &a = netze[j - 1], &b = netze[j];
+      if (b.profil > a.profil || (b.profil == a.profil && b.signal > a.signal)) std::swap(netze[j - 1], netze[j]); else break;
+    }
+  if (netze.size() > 8) netze.resize(8);
+}
+static void pw_loeschen(void) { if (!e_pw.empty()) SecureZeroMemory(&e_pw[0], e_pw.size() * sizeof(wchar_t)); e_pw.clear(); }
+static void netz_nehmen(size_t i) {
+  if (i >= netze.size()) return;
+  const Netz &n = netze[i];
+  e_ssid = n.name; pw_loeschen(); e_aus_windows = 0; pw_zeigen = 0;
+  if (n.profil) {
+    HANDLE h = NULL; DWORD ver = 0; std::string key;
+    if (WlanOpenHandle(2, NULL, &ver, &h) == ERROR_SUCCESS) {
+      if (profil_lesen(h, &n.ifc, n.profilname.c_str(), key)) { e_pw = w_aus_u8(key); e_aus_windows = !key.empty(); }
+      if (!key.empty()) SecureZeroMemory(&key[0], key.size());
+      WlanCloseHandle(h, NULL);
+    }
+  }
+  wfokus = n.offen || e_aus_windows ? Z_NICHTS : Z_F_PW;
+}
+/** Passt die Eingabe? Leer = in Ordnung, sonst der Grund */
+static const wchar_t *wlan_eingabe_fehler(void) {
+  if (u8_aus_w(e_ssid).size() > 32) return TX(L"Ein WLAN-Name hat höchstens 32 Zeichen.", L"A Wi-Fi name has at most 32 characters.");
+  size_t n = e_pw.size(); int hex64 = n == 64;
+  for (wchar_t c : e_pw) if (!iswxdigit(c)) hex64 = 0;
+  if (n && (n < 8 || n > 64 || (n == 64 && !hex64))) return TX(L"Ein WLAN-Passwort hat 8 bis 63 Zeichen.", L"A Wi-Fi password has 8 to 63 characters.");
+  return L"";
+}
+static int wlan_eingabe_ok(void) { return !e_ssid.empty() && !*wlan_eingabe_fehler(); }
+
 /** Im gelesenen Block (ab Sektorgrenze) den Platzhalter durch die Zugangsdaten ersetzen */
 static void wlan_einsetzen(BYTE *b, DWORD n) {
   if (!wlan_mitgeben && !einr_code[0]) return;
@@ -635,20 +717,25 @@ static void seite_wahl(void) {
     ziel_neu(Z_STICK + l[i].nr, r);
     y += 66;
   }
-  // WLAN des PCs mitgeben
+  // WLAN: das des PCs (von selbst erkannt) oder ein anderes, eingetippt
   {
     float wy = 384;
-    if (!wlan_name.empty()) {
-      RectF kr(40, wy, 18, 18);
-      if (wlan_mitgeben) { amber(kr, 5); Pen p(DUNKEL, 2.0f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); PointF pt[3] = {PointF(44, wy + 9), PointF(48, wy + 13), PointF(54, wy + 5)}; g->DrawLines(&p, pt, 3); }
-      else { flaeche(kr, 5, farbe(ist_ueber(Z_WLAN) ? 30 : 14, 255, 244, 230)); rahmen(kr, 5, farbe(80, 255, 236, 214), 1.2f); }
-      std::wstring wt = std::wstring(TX(L"WLAN „", L"Wi-Fi “")) + wlan_name + TX(L"“ mitgeben", L"” included");
-      float tw = text(wt.c_str(), tf, ist_ueber(Z_WLAN) ? TEXTFARBE : WARM, 68, wy - 1, BREITE - 120);
-      text(TX(L"Das Gerät verbindet sich damit von selbst – ein Netzwerkkabel braucht es dann nicht.", L"The device connects to it by itself – no network cable needed."), tk, LEISE, 68, wy + 20, BREITE - 120);
-      ziel_neu(Z_WLAN, RectF(40, wy - 4, 28 + tw + 8, 26));
-    } else {
-      text(TX(L"Ohne Netzwerkkabel öffnet das Gerät ein eigenes WLAN „Amberwave-Setup“ zum Einrichten.", L"Without a network cable the device opens its own Wi-Fi “Amberwave-Setup” for setup."), tk, LEISE, 40, wy + 4, BREITE - 80);
+    RectF kr(40, wy, 18, 18);
+    int an = !wlan_name.empty() && wlan_mitgeben;
+    if (an) { amber(kr, 5); Pen p(DUNKEL, 2.0f); p.SetStartCap(LineCapRound); p.SetEndCap(LineCapRound); PointF pt[3] = {PointF(44, wy + 9), PointF(48, wy + 13), PointF(54, wy + 5)}; g->DrawLines(&p, pt, 3); }
+    else { flaeche(kr, 5, farbe(ist_ueber(Z_WLAN) ? 30 : 14, 255, 244, 230)); rahmen(kr, 5, farbe(80, 255, 236, 214), 1.2f); }
+    std::wstring wt = wlan_name.empty() ? std::wstring(TX(L"WLAN mitgeben …", L"Include Wi-Fi …"))
+                                        : std::wstring(TX(L"WLAN „", L"Wi-Fi “")) + wlan_name + TX(L"“ mitgeben", L"” included");
+    float tw = text(wt.c_str(), tf, ist_ueber(Z_WLAN) ? TEXTFARBE : WARM, 68, wy - 1, BREITE - 220);
+    ziel_neu(Z_WLAN, RectF(40, wy - 4, 28 + tw + 8, 26));
+    if (!wlan_name.empty()) {   // anderes Netz oder Passwort
+      const wchar_t *al = TX(L"Ändern …", L"Change …");
+      float lx = 68 + tw + 16, lw = text(al, tf, ist_ueber(Z_WLAN_AENDERN) ? TEXTFARBE : AMBER1, lx, wy - 1);
+      ziel_neu(Z_WLAN_AENDERN, RectF(lx - 6, wy - 4, lw + 12, 26));
     }
+    text(an ? TX(L"Amberwave nutzt es von selbst, wenn kein Netzwerkkabel steckt.", L"Amberwave uses it by itself whenever no network cable is plugged in.")
+            : TX(L"Ohne WLAN und ohne Netzwerkkabel öffnet das Gerät ein eigenes WLAN „Amberwave-Setup“ zum Einrichten.", L"Without Wi-Fi and without a network cable the device opens its own Wi-Fi “Amberwave-Setup” for setup."),
+         tk, LEISE, 68, wy + 20, BREITE - 108);
   }
   // Quelle
   etikett(TX(L"AMBERWAVE OS", L"AMBERWAVE OS"), AMBER1, 40, 432);
@@ -734,7 +821,7 @@ static void seite_fertig(void) {
   PointF pt[3] = {PointF(51, 86), PointF(57, 92), PointF(70, 79)}; g->DrawLines(&p, pt, 3);
   text(TX(L"Der Stick ist fertig", L"The stick is ready"), h, TEXTFARBE, 96, 72);
   const wchar_t *schritte[4] = {
-    wlan_mitgeben ? TX(L"Stick in den PC stecken, auf dem Amberwave laufen soll. Das WLAN ist eingetragen – ein Kabel braucht es nicht.", L"Plug the stick into the PC that should run Amberwave. The Wi-Fi is included – no cable needed.")
+    wlan_mitgeben ? TX(L"Stick in den PC stecken, auf dem Amberwave laufen soll. Das WLAN ist eingetragen und wird genutzt, sobald kein Netzwerkkabel steckt.", L"Plug the stick into the PC that should run Amberwave. The Wi-Fi is included and used whenever no network cable is plugged in.")
                   : TX(L"Stick in den PC stecken, auf dem Amberwave laufen soll – mit Netzwerkkabel am Router. Ohne Kabel öffnet es ein eigenes WLAN „Amberwave-Setup“ (Passwort: der Einrichtungscode unten).", L"Plug the stick into the PC that should run Amberwave – with a network cable to your router. Without a cable it opens its own Wi-Fi “Amberwave-Setup” (password: the setup code below)."),
     TX(L"Beim Einschalten das Startmenü öffnen (meist F11, F12, F8 oder Esc) und den Stick wählen.", L"When switching on, open the boot menu (usually F11, F12, F8 or Esc) and pick the stick."),
     TX(L"Am Bildschirm erscheint eine Adresse – auf Handy oder PC öffnen, Einrichtungscode eingeben, Platte wählen, installieren.", L"An address appears on screen – open it on your phone or PC, enter the setup code, pick the drive, install."),
@@ -755,9 +842,89 @@ static void seite_fertig(void) {
   knopf(Z_SCHLIESSEN, TX(L"Schließen", L"Close"), BREITE - 40, HOEHE - 70, 1);
 }
 
+static void wlan_feld(int id, RectF r, const std::wstring &wert, int versteckt, const wchar_t *platzhalter) {
+  int an = wfokus == id, hv = ueber == id;
+  flaeche(r, 10, farbe(an ? 24 : hv ? 18 : 12, 255, 244, 230)); rahmen(r, 10, an ? farbe(170, 255, 169, 77) : farbe(41, 255, 236, 214), an ? 1.4f : 1.0f);
+  ziel_neu(id, r);
+  Font f(fam_text, 14, FontStyleRegular, UnitPixel);
+  float platz = r.Width - 28 - (id == Z_F_PW ? 70 : 0);
+  std::wstring s = versteckt ? std::wstring(wert.size(), L'\x2022') : wert;
+  if (s.empty() && !an) { text(platzhalter, f, farbe(120, 188, 174, 159), r.X + 14, r.Y + 10, platz); return; }
+  float w = s.empty() ? 0 : breite(s.c_str(), f);
+  while (w > platz && s.size() > 1) { s.erase(0, 1); w = breite(s.c_str(), f); }   // zu lang: das Ende zeigen
+  if (!s.empty()) text(s.c_str(), f, TEXTFARBE, r.X + 14, r.Y + 10);
+  if (an && caret_an) { Pen p(AMBER1, 1.5f); g->DrawLine(&p, r.X + 15 + w, r.Y + 10, r.X + 15 + w, r.Y + r.Height - 10); }
+}
+
+static void wlan_dialog_malen(void) {
+  Font h(fam_titel, 19, FontStyleRegular, UnitPixel), t(fam_text, 13.5f, FontStyleRegular, UnitPixel), tk(fam_text, 12, FontStyleRegular, UnitPixel),
+       tc(fam_text, 13, FontStyleRegular, UnitPixel), tf(fam_fett, 12.5f, FontStyleRegular, UnitPixel);
+  const float b = 540, innen = b - 56;
+  const wchar_t *intro = TX(L"Amberwave nutzt dieses WLAN von selbst, wenn kein Netzwerkkabel steckt – bei der Einrichtung und danach.",
+                            L"Amberwave uses this Wi-Fi by itself whenever no network cable is plugged in – during setup and afterwards.");
+  RectF mi; g->MeasureString(intro, -1, &t, RectF(0, 0, innen, 2000), fmt_umbruch, &mi);
+  // Netze als Chips anordnen (höchstens zwei Reihen)
+  struct Chip { RectF r; size_t i; };
+  std::vector<Chip> chips; float cx = 0, cy = 0;
+  for (size_t i = 0; i < netze.size(); i++) {
+    float w = breite(netze[i].name.c_str(), tc); if (w > 200) w = 200;
+    w += 46;
+    if (cx > 0 && cx + w > innen) { cx = 0; cy += 38; if (cy > 38) break; }
+    chips.push_back({RectF(cx, cy, w, 30), i}); cx += w + 8;
+  }
+  float chips_h = chips.empty() ? 18 : cy + 30;
+  float hh = 26 + 36 + mi.Height + 18 + 22 + chips_h + 16 + 18 + 54 + 18 + 48 + 16 + 14 + 40 + 22;
+  RectF r((BREITE - b) / 2, LEISTE + (HOEHE - LEISTE - hh) / 2, b, hh);
+  if (r.Y < LEISTE + 8) r.Y = LEISTE + 8;
+  flaeche(r, 16, farbe(255, 30, 22, 17)); rahmen(r, 16, farbe(36, 255, 236, 214));
+  float x = r.X + 28, y = r.Y + 26;
+  text(TX(L"WLAN für Amberwave", L"Wi-Fi for Amberwave"), h, TEXTFARBE, x, y); y += 36;
+  absatz(intro, t, WARM, x, y, innen); y += mi.Height + 18;
+  int alt = dlg; dlg = 0;   // damit Hover in diesem Fenster wirkt
+  etikett(TX(L"IN REICHWEITE", L"IN RANGE"), AMBER1, x, y); y += 22;
+  if (chips.empty()) text(TX(L"Keine WLANs in Reichweite gefunden – Name unten eintippen.", L"No Wi-Fi networks found in range – type the name below."), tk, LEISE, x, y);
+  for (auto &c : chips) {
+    const Netz &n = netze[c.i];
+    RectF cr(x + c.r.X, y + c.r.Y, c.r.Width, c.r.Height);
+    int gewaehlt_ = n.name == e_ssid, hv = ist_ueber(Z_NETZ + (int)c.i);
+    if (gewaehlt_) { flaeche(cr, 15, farbe(40, 255, 181, 71)); rahmen(cr, 15, farbe(170, 255, 169, 77), 1.3f); }
+    else { flaeche(cr, 15, farbe(hv ? 26 : 14, 255, 244, 230)); rahmen(cr, 15, farbe(36, 255, 236, 214)); }
+    for (int s2 = 0; s2 < 3; s2++) {   // Empfang
+      float bh = 4.0f + s2 * 3.5f; int da = n.signal >= 25 + s2 * 25;
+      SolidBrush sb(da ? (gewaehlt_ ? AMBER1 : WARM) : farbe(60, 255, 236, 214));
+      g->FillRectangle(&sb, RectF(cr.X + 13 + s2 * 5, cr.Y + 20 - bh, 3, bh));
+    }
+    text(n.name.c_str(), tc, gewaehlt_ || hv ? TEXTFARBE : WARM, cr.X + 34, cr.Y + 7, cr.Width - 46);
+    ziel_neu(Z_NETZ + (int)c.i, cr);
+  }
+  y += chips_h + 16;
+  etikett(TX(L"WLAN-NAME", L"WI-FI NAME"), AMBER1, x, y); y += 18;
+  wlan_feld(Z_F_SSID, RectF(x, y, innen, 40), e_ssid, 0, TX(L"Name des WLANs (SSID)", L"Name of the Wi-Fi (SSID)")); y += 40 + 14;
+  etikett(TX(L"PASSWORT", L"PASSWORD"), AMBER1, x, y); y += 18;
+  RectF pr(x, y, innen, 40);
+  wlan_feld(Z_F_PW, pr, e_pw, !pw_zeigen, TX(L"leer lassen bei offenem WLAN", L"leave empty for an open network"));
+  {
+    const wchar_t *zt = pw_zeigen ? TX(L"Verbergen", L"Hide") : TX(L"Zeigen", L"Show");
+    float zw = breite(zt, tf); RectF zr(pr.X + pr.Width - zw - 24, pr.Y + 6, zw + 16, 28);
+    if (ist_ueber(Z_F_ZEIGEN)) flaeche(zr, 8, farbe(22, 255, 244, 230));
+    text(zt, tf, ist_ueber(Z_F_ZEIGEN) ? TEXTFARBE : LEISE, zr.X + 8, zr.Y + 6);
+    ziel_neu(Z_F_ZEIGEN, zr);
+  }
+  y += 40 + 8;
+  const wchar_t *f = wlan_eingabe_fehler();
+  if (*f) text(f, tk, ROT, x, y, innen);
+  else if (e_aus_windows) text(TX(L"Passwort aus Windows übernommen.", L"Password taken from Windows."), tk, GRUEN, x, y, innen);
+  else if (!e_ssid.empty() && e_pw.empty()) text(TX(L"Ohne Passwort – nur für offene WLANs.", L"No password – only for open networks."), tk, LEISE, x, y, innen);
+  float ky = r.Y + r.Height - 22 - 40;
+  float l = knopf(Z_DLG_JA, TX(L"Übernehmen", L"Use this Wi-Fi"), r.X + r.Width - 24, ky, 1, wlan_eingabe_ok());
+  knopf(Z_DLG_NEIN, TX(L"Abbrechen", L"Cancel"), l - 10, ky, 0);
+  dlg = alt;
+}
+
 static void dialog_malen(void) {
   if (!dlg) return;
   SolidBrush dk(farbe(160, 6, 4, 3)); g->FillRectangle(&dk, RectF(0, LEISTE, BREITE, HOEHE - LEISTE));
+  if (dlg == D_WLAN) { wlan_dialog_malen(); return; }
   Font h(fam_titel, 19, FontStyleRegular, UnitPixel), t(fam_text, 13.5f, FontStyleRegular, UnitPixel);
   float b = 460;
   RectF mess; g->MeasureString(dlg_text.c_str(), -1, &t, RectF(0, 0, b - 56, 2000), fmt_umbruch, &mess);
@@ -818,7 +985,55 @@ static void datei_waehlen(void) {
 
 static const Laufwerk *auswahl(void) { for (auto &w : laufwerke) if (w.nr == gewaehlt) return &w; return NULL; }
 
+static void wlan_dialog_oeffnen(void) {
+  netze_lesen();
+  e_ssid = wlan_name; pw_loeschen(); e_pw = w_aus_u8(wlan_pw8); e_aus_windows = 0; pw_zeigen = 0; caret_an = 1;
+  wfokus = e_ssid.empty() ? Z_F_SSID : Z_F_PW;
+  dlg = D_WLAN; ueber = Z_NICHTS;
+  SetTimer(fenster, 3, 530, NULL);   // Schreibmarke blinkt
+  neu_malen();
+}
+static void wlan_dialog_zu(void) { pw_loeschen(); dlg = D_KEIN; KillTimer(fenster, 3); neu_malen(); }
+static void wlan_dialog_klick(int id) {
+  caret_an = 1;
+  if (id == Z_F_SSID || id == Z_F_PW) wfokus = id;
+  else if (id == Z_F_ZEIGEN) pw_zeigen = !pw_zeigen;
+  else if (id >= Z_NETZ && id < Z_STICK) netz_nehmen((size_t)(id - Z_NETZ));
+  else if (id == Z_DLG_NEIN) { wlan_dialog_zu(); return; }
+  else if (id == Z_DLG_JA) {
+    if (!wlan_eingabe_ok()) return;
+    if (!wlan_pw8.empty()) SecureZeroMemory(&wlan_pw8[0], wlan_pw8.size());
+    wlan_ssid8 = u8_aus_w(e_ssid); wlan_pw8 = u8_aus_w(e_pw); wlan_name = e_ssid; wlan_mitgeben = 1;
+    wlan_dialog_zu(); return;
+  }
+  neu_malen();
+}
+/** Tastatur im WLAN-Fenster: Zeichen, Rücktaste, Tab, Strg+V */
+static void wlan_taste(wchar_t c) {
+  std::wstring *f = wfokus == Z_F_PW ? &e_pw : wfokus == Z_F_SSID ? &e_ssid : NULL;
+  size_t grenze = f == &e_pw ? 64 : 32;
+  caret_an = 1;
+  if (c == L'\t') wfokus = wfokus == Z_F_SSID ? Z_F_PW : Z_F_SSID;
+  else if (!f || c == L'\r' || c == 27) return;
+  else if (c == 8) {
+    if (!f->empty()) f->pop_back();
+    if (!f->empty() && f->back() >= 0xD800 && f->back() <= 0xDBFF) f->pop_back();   // halbes Zeichen (Emoji)
+    if (f == &e_pw) e_aus_windows = 0;
+  } else if (c == 0x7F) { if (f == &e_pw) pw_loeschen(); else f->clear(); e_aus_windows = 0; }   // Strg+Rücktaste
+  else if (c == 0x16) {   // Strg+V
+    if (OpenClipboard(fenster)) {
+      HANDLE hd = GetClipboardData(CF_UNICODETEXT);
+      const wchar_t *z = hd ? (const wchar_t *)GlobalLock(hd) : NULL;
+      if (z) { for (; *z && f->size() < grenze; z++) if (*z >= 32) f->push_back(*z); GlobalUnlock(hd); }
+      CloseClipboard();
+    }
+    if (f == &e_pw) e_aus_windows = 0;
+  } else if (c >= 32 && f->size() < grenze) { f->push_back(c); if (f == &e_pw) e_aus_windows = 0; }
+  neu_malen();
+}
+
 static void klick(int id) {
+  if (dlg == D_WLAN) { wlan_dialog_klick(id); return; }
   if (dlg) {
     int art = dlg; dlg = D_KEIN;
     if (id == Z_DLG_JA && art == D_LOESCHEN) {
@@ -836,7 +1051,8 @@ static void klick(int id) {
     case Z_DATEI: datei_waehlen(); break;
     case Z_GITHUB: EnterCriticalSection(&sperre); quelle_datei.clear(); LeaveCriticalSection(&sperre); neu_malen(); break;
     case Z_BETA: beta_umschalten(); break;
-    case Z_WLAN: wlan_mitgeben = !wlan_mitgeben; neu_malen(); break;
+    case Z_WLAN: if (wlan_name.empty()) wlan_dialog_oeffnen(); else wlan_mitgeben = !wlan_mitgeben; break;
+    case Z_WLAN_AENDERN: wlan_dialog_oeffnen(); break;
     case Z_LOS: {
       const Laufwerk *w = auswahl(); if (!w) break;
       wchar_t t[600];
@@ -856,7 +1072,7 @@ static int treffer(LPARAM l) {
   for (int i = (int)ziele.size() - 1; i >= 0; i--) {
     const Ziel &z = ziele[i];
     if (x >= z.r.X && x < z.r.X + z.r.Width && y >= z.r.Y && y < z.r.Y + z.r.Height) {
-      if (dlg && z.id != Z_DLG_JA && z.id != Z_DLG_NEIN) return Z_NICHTS;
+      if (dlg && z.id != Z_DLG_JA && z.id != Z_DLG_NEIN && !(dlg == D_WLAN && z.id >= Z_F_SSID && z.id < Z_STICK)) return Z_NICHTS;
       return z.aktiv ? z.id : Z_NICHTS;
     }
   }
@@ -874,7 +1090,10 @@ static LRESULT CALLBACK fensterproc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_LBUTTONDOWN: gedrueckt = treffer(l); return 0;
     case WM_LBUTTONUP: { int war = gedrueckt; gedrueckt = 0; if (war && treffer(l) == war) klick(war); return 0; }
     case WM_KEYDOWN: if (w == VK_ESCAPE) { if (dlg) klick(dlg == D_INFO ? Z_DLG_JA : Z_DLG_NEIN); } else if (w == VK_RETURN && dlg) klick(Z_DLG_JA); return 0;
-    case WM_TIMER: if (seite == S_WAHL && !dlg) laufwerke_aktualisieren(); return 0;
+    case WM_CHAR: if (dlg == D_WLAN) wlan_taste((wchar_t)w); return 0;
+    case WM_TIMER:
+      if (w == 3) { caret_an = !caret_an; if (dlg == D_WLAN) neu_malen(); return 0; }
+      if (seite == S_WAHL && !dlg) laufwerke_aktualisieren(); return 0;
     case WM_DEVICECHANGE: if (seite == S_WAHL) SetTimer(h, 1, 700, NULL); return TRUE;
     case WM_QUELLE: neu_malen(); return 0;
     case WM_STAND: phase_wechsel((int)w); promille = (int)l; rate_messen(); neu_malen(); return 0;
@@ -966,6 +1185,8 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR, int) {
     phase_dauer[0] = 72000; phase_beginn[1] = GetTickCount() - 25000;
     if (!laufwerke.empty()) gewaehlt = laufwerke[0].nr;
   }
+  // nur für Bildschirmfotos im Test: das WLAN-Fenster mit Beispiel-Eingabe
+  for (int i = 1; i < argc; i++) if (!wcscmp(argv[i], L"--zeige-wlan")) { wlan_dialog_oeffnen(); e_ssid = L"Wohnzimmer 5G"; e_pw = L"beispiel-passwort"; wfokus = Z_F_PW; }
   SetTimer(fenster, 1, 2000, NULL);   // Sticks ein- und ausstecken
   HANDLE th = CreateThread(NULL, 0, quelle_suchen, NULL, 0, NULL); if (th) CloseHandle(th);
   ShowWindow(fenster, SW_SHOW); UpdateWindow(fenster);

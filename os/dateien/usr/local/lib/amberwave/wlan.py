@@ -106,6 +106,8 @@ def scannen(dev):
 
 
 def _psk(ssid, passwort):
+    if re.fullmatch(r'[0-9a-fA-F]{64}', passwort):   # schon der fertige Schlüssel (so speichert ihn Windows manchmal)
+        return passwort.lower()
     return hashlib.pbkdf2_hmac('sha1', passwort.encode(), ssid.encode(), 4096, 32).hex()
 
 
@@ -115,7 +117,7 @@ def verbinden(dev, ssid, passwort):
               f'  ssid={binascii.hexlify(ssid.encode()).decode()}', '  scan_ssid=1']
     if passwort:
         zeilen += ['  key_mgmt=WPA-PSK WPA-PSK-SHA256 SAE', f'  psk={_psk(ssid, passwort)}', '  ieee80211w=1']
-        if '"' not in passwort and '\n' not in passwort:
+        if '"' not in passwort and '\n' not in passwort and len(passwort) < 64:
             zeilen.append(f'  sae_password="{passwort}"')   # WPA3 braucht das Passwort selbst
     else:
         zeilen.append('  key_mgmt=NONE')
