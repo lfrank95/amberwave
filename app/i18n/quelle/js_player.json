@@ -427,5 +427,5 @@
  "feste Rate: {a} → {b} kHz linearphasig umgerechnet": "fixed rate: {a} → {b} kHz converted with linear phase",
  "transparent": "transparent",
  "umgerechnet bei nur 16 Bit Ausgabe (Dither nah am Rauschen der Aufnahme)": "converted with only 16-bit output (dither close to the noise of the recording)",
- "Bassmanagement: unter {hz} Hz zum Subwoofer": "bass management: below {hz} Hz to the subwoofer"
+ "Bassmanagement: unter {hz} Hz zum Subwoofer (Linkwitz-Riley)": "bass management: below {hz} Hz to the subwoofer (Linkwitz-Riley)"
 }

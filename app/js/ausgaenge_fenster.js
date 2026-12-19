@@ -344,7 +344,7 @@ export async function ausgaengeFenster({ treiber, name, aktiv = '', player = nul
         <span class="lm-m r">${x.pegel[l] === 0 ? '0' : `${x.pegel[l] > 0 ? '+' : ''}${de(x.pegel[l])}`}<small>dB</small></span>${eqKnopf(x, l)}${tonKnopf(l, NAME[l])}</div>`;
     }).join('');
     const status = [
-      x.sub ? ['warn', t('Weiche aktiv'), t('Bass unter {hz} Hz geht auf den Sub – nicht bitgenau', { hz: x.trenn })] : eqN ? ['warn', tn(eqN, 'EQ auf {n} Kanal', 'EQ auf {n} Kanälen'), t('Wird gerechnet (64 Bit) – nicht bitgenau')] : maxDel > 0.005 || ls.some((l) => x.pegel[l] !== 0) ? ['warn', t('Wird gerechnet'), t('Delay oder Pegel ändern das Signal')] : ['gut', t('Bitgenau möglich'), t('kein Bassmanagement, keine Delays')],
+      x.sub ? ['gut', t('Weiche aktiv · transparent'), t('Bass unter {hz} Hz geht auf den Sub (Linkwitz-Riley, 64 Bit) – nicht bitgenau', { hz: x.trenn })] : eqN ? ['warn', tn(eqN, 'EQ auf {n} Kanal', 'EQ auf {n} Kanälen'), t('Wird gerechnet (64 Bit) – nicht bitgenau')] : maxDel > 0.005 || ls.some((l) => x.pegel[l] !== 0) ? ['warn', t('Wird gerechnet'), t('Delay oder Pegel ändern das Signal')] : ['gut', t('Bitgenau möglich'), t('kein Bassmanagement, keine Delays')],
       maxDel > 0.005 ? ['info', t('Delay ≤ {ms} ms', { ms: de(maxDel, 1) }), t('alle Lautsprecher kommen gleichzeitig am Hörplatz an')] : ['gut', t('Keine Delays'), t('alle Lautsprecher gleich weit weg')],
       eqRes > 0 ? ['info', t('Reserve −{db} dB', { db: de(eqRes + maxPeg) }), t('EQ hebt bis +{db} dB an – alles wird so weit abgesenkt', { db: de(eqRes) })] : maxPeg > 0 ? ['info', t('Reserve −{db} dB', { db: de(maxPeg) }), t('höchster Pegel über 0 dB – alles wird so weit abgesenkt')] : ['gut', t('Volle Reserve'), t('kein Pegel über 0 dB')],
     ];

@@ -220,7 +220,8 @@ export class PlayerLeiste {
    * Qualitätsanzeige in drei Stufen:
    *  – 'bitgenau' (grün mit Ring): was in der Datei steht, geht unverändert ans Interface (nur der Windows Client exklusiv)
    *  – 'transparent' (grün): verändert, aber ohne hörbaren Verlust – Pegel (Lautstärke, Lautheitsangleich) in 64 Bit mit
-   *    Dither, unsere linearphasige Umrechnung auf eine feste Rate, Betriebssystem mischt ohne umzurechnen – nicht bitgenau
+   *    Dither, unsere linearphasige Umrechnung auf eine feste Rate, Bassmanagement (LR-Weiche), Betriebssystem mischt ohne
+   *    umzurechnen – nicht bitgenau
    *  – 'veraendert' (gelb): echter Eingriff – verlustbehaftet übertragen, Effekte/Space, Heruntermischen, Umrechnen durch
    *    Windows oder den Browser, Pegeländerung bzw. Umrechnung bei nur 16 Bit Ausgabe
    * Rückgabe { stufe, grund }.
@@ -238,7 +239,6 @@ export class PlayerLeiste {
       const f = p.audio.format;
       if (!f) return { stufe: 'transparent', grund: '' };
       if (f.aus_kanaele < f.kanaele) return { stufe: 'veraendert', grund: t('auf {n} Kanäle heruntergemischt', { n: f.aus_kanaele }) };
-      if (p.ausgangBassInfo?.an) return { stufe: 'veraendert', grund: t('Bassmanagement: unter {hz} Hz zum Subwoofer', { hz: p.ausgangBassInfo.hz }) };
       // unsere Umrechnung auf eine feste Rate (linearphasig, Störungen unter −150 dB) ist transparent – nur bei 16 Bit nicht
       const umr = f.umgerechnet ? t('feste Rate: {von} → {nach} linearphasig umgerechnet', { von: khz(f.rate), nach: khz(f.aus_rate) }) : '';
       if (!f.exklusiv) {
@@ -248,7 +248,9 @@ export class PlayerLeiste {
       }
       if (p.audio.bitgenau) return { stufe: 'bitgenau', grund: t('die Datei geht unverändert ans Interface') };
       if (f.aus_format === '16 Bit') return { stufe: 'veraendert', grund: f.umgerechnet ? t('umgerechnet bei nur 16 Bit Ausgabe (Dither nah am Rauschen der Aufnahme)') : t('Pegel geändert bei nur 16 Bit Ausgabe (Dither hörbar nah am Rauschen der Aufnahme)') };
-      if (umr) return { stufe: 'transparent', grund: `${umr} – ${t('64 Bit gerechnet, kein hörbarer Verlust, nicht bitgenau')}` };
+      // Bassmanagement: Linkwitz-Riley-Weiche, Haupt + Sub summieren sich flach – gehört zur Anlage wie die Lautsprecher, transparent
+      const bass = p.ausgangBassInfo?.an ? t('Bassmanagement: unter {hz} Hz zum Subwoofer (Linkwitz-Riley)', { hz: p.ausgangBassInfo.hz }) : '';
+      if (umr || bass) return { stufe: 'transparent', grund: `${[umr, bass].filter(Boolean).join(' · ')} – ${t('64 Bit gerechnet, kein hörbarer Verlust, nicht bitgenau')}` };
       return { stufe: 'transparent', grund: t('Pegel angepasst (Lautstärke/Angleich, 64 Bit gerechnet, Dither auf 24 Bit) – kein hörbarer Verlust, nicht bitgenau') };
     }
     const ctx = rk?.ctx;

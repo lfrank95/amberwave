@@ -841,7 +841,7 @@ function ausgabeZeichnen(app, inhalt, signal) {
     sw.push(stufe(effekte.length ? 'anders' : 'gleich', 'engine', t('Space, Effekte & Plug-ins'), effekte.length ? h(effekte.join(' → ')) : pl.bypass ? t('Rack überbrückt') : t('aus'),
       schalter(!pl.bypass, `data-sw="rack" aria-label="${h(t('Effekte'))}" title="${h(t('Alle Effekte überbrücken oder wieder einschalten'))}"`)));
     const bass = pl.ausgangBassInfo;
-    if (bass?.an) sw.push(stufe('anders', 'engine', t('Bassmanagement'), h(t('unter {hz} Hz zum Subwoofer', { hz: bass.hz })), `<a href="/einstellungen/lautsprecher" data-link class="sw-link">${t('Lautsprecher')}</a>`));
+    if (bass?.an) sw.push(stufe(transp, 'engine', t('Bassmanagement'), h(t('unter {hz} Hz zum Subwoofer', { hz: bass.hz })), `<a href="/einstellungen/lautsprecher" data-link class="sw-link">${t('Lautsprecher')}</a>`));
     if (g?.ausgang) sw.push(stufe(f && f.aus_kanaele < f.kanaele ? 'anders' : 'gleich', 'pfeil', t('Kanäle'), h(`${ausgangName(g.ausgang)} · ${ausgangUnter(g.ausgang)}${f && f.aus_kanaele < f.kanaele ? ` · ${t('heruntergemischt')}` : ''}`)));
     sw.push(weg === 'geteilt'
       ? stufe(f && gr && Math.abs(gr - f.rate) > 1 ? 'anders' : 'gleich', 'mixer', t('Windows-Mixer'), f && gr && Math.abs(gr - f.rate) > 1 ? h(t('mischt mit und rechnet {von} → {nach} um', { von: khz(f.rate), nach: khz(gr) })) : t('mischt Programme und Systemklänge dazu'))

@@ -275,5 +275,7 @@
  "Ausgänge gespeichert": "Outputs saved",
  "Änderungen verwerfen?": "Discard changes?",
  "Was du in diesem Fenster geändert hast, wird nicht gespeichert.": "Anything you changed in this window will not be saved.",
- "Verwerfen": "Discard"
+ "Verwerfen": "Discard",
+ "Weiche aktiv · transparent": "Crossover active · transparent",
+ "Bass unter {hz} Hz geht auf den Sub (Linkwitz-Riley, 64 Bit) – nicht bitgenau": "Bass below {hz} Hz goes to the sub (Linkwitz-Riley, 64-bit) – not bit-perfect"
 }
