@@ -420,5 +420,12 @@
  "Windows-Client herunterladen": "Download Windows client",
  "Such dir etwas aus": "Pick something to play",
  "vorläufig {db} dB, bis die Messung da ist": "provisionally {db} dB until the measurement is in",
- "nicht gemessen · vorläufig {db} dB": "not measured · provisionally {db} dB"
+ "nicht gemessen · vorläufig {db} dB": "not measured · provisionally {db} dB",
+ "64 Bit gerechnet, kein hörbarer Verlust, nicht bitgenau": "calculated in 64-bit, no audible loss, not bit-perfect",
+ "Pegel angepasst (Lautstärke/Angleich, 64 Bit gerechnet, Dither auf 24 Bit) – kein hörbarer Verlust, nicht bitgenau": "level adjusted (volume/loudness matching, calculated in 64-bit, dithered to 24-bit) – no audible loss, not bit-perfect",
+ "feste Rate: {von} → {nach} linearphasig umgerechnet": "fixed rate: {von} → {nach} converted with linear phase",
+ "feste Rate: {a} → {b} kHz linearphasig umgerechnet": "fixed rate: {a} → {b} kHz converted with linear phase",
+ "transparent": "transparent",
+ "umgerechnet bei nur 16 Bit Ausgabe (Dither nah am Rauschen der Aufnahme)": "converted with only 16-bit output (dither close to the noise of the recording)",
+ "Bassmanagement: unter {hz} Hz zum Subwoofer": "bass management: below {hz} Hz to the subwoofer"
 }

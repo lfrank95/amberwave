@@ -794,9 +794,9 @@ function ausgabeZeichnen(app, inhalt, signal) {
     const gr = f ? f.geraet_rate || f.aus_rate : 0;
     const ms = f && f.latenz && gr ? `${zahl(Math.round(f.latenz / gr * 10000) / 10)} ms` : '';
     const status = !f ? { klasse: '', text: t('noch nichts abgespielt') }
-      : bw.stufe === 'bitgenau' ? { klasse: 'gut', text: t('bitgenau') } : bw.stufe === 'transparent' ? { klasse: 'gut leise', text: t('klanglich unverändert') } : { klasse: 'warn', text: t('verändert') };
+      : bw.stufe === 'bitgenau' ? { klasse: 'gut', text: t('bitgenau') } : bw.stufe === 'transparent' ? { klasse: 'gut', text: t('transparent') } : { klasse: 'warn', text: t('verändert') };
     const kopf = weg === 'asio'
-      ? ['', 'ASIO', t('Direkt zum Treiber.'), t('Kein Windows-Mixer, kein Umrechnen, keine Systemklänge – jedes Sample kommt so am Wandler an, wie es in der Datei steht.')]
+      ? ['', 'ASIO', t('Direkt zum Treiber.'), f?.umgerechnet ? t('Kein Windows-Mixer, keine Systemklänge – auf die feste Rate rechnet Amberwave selbst um, linearphasig und transparent.') : t('Kein Windows-Mixer, kein Umrechnen, keine Systemklänge – jedes Sample kommt so am Wandler an, wie es in der Datei steht.')]
       : weg === 'exklusiv'
         ? ['klein', t('Exklusiv'), t('Amberwave hat das Gerät für sich.'), t('An der Windows-Mischung vorbei, die Abtastrate folgt der Datei. Andere Programme sind solange stumm.')]
         : ['klein leise', t('Geteilt'), t('Windows mischt mit.'), t('Andere Programme bleiben hörbar – dafür mischt und rechnet Windows. Für bitgenau „Exklusiv“ wählen oder ein ASIO-Gerät.')];
@@ -818,19 +818,21 @@ function ausgabeZeichnen(app, inhalt, signal) {
     const engineWert = !f ? '' : genau ? t('bitgenau') : format;
     const engineText = !f ? t('wartet auf den ersten Titel') : genau ? t('reicht unverändert durch') : h(bw.grund || t('rechnet in 64 Bit'));
     const umweg = weg !== 'geteilt'
-      ? `<div class="aus-umweg">${ic('schild', 22)}<div><span><s>${t('Windows-Audio')}</s> <em>${t('umgangen')}</em></span><span>${t('kein Mixer, kein Umrechnen')}</span></div></div>`
+      ? `<div class="aus-umweg">${ic('schild', 22)}<div><span><s>${t('Windows-Audio')}</s> <em>${t('umgangen')}</em></span><span>${f?.umgerechnet ? t('kein Windows-Mixer') : t('kein Mixer, kein Umrechnen')}</span></div></div>`
       : `<div class="aus-umweg">${ic('mixer', 22)}<div><span><em>${t('Windows mischt')}</em></span><span>${t('für bitgenau: Exklusiv oder ASIO')}</span></div></div>`;
     const b = $('[data-buehne]');
     b.className = `aus-buehne ${weg}${f ? '' : ' ruhe'}${f && pl.audio.aussetzerZahl ? ' mit-aussetzern' : ''}`;
     // Signalweg als Kette: jede Stufe unverändert / verändert / umgangen, umschaltbar, wo es geht
-    const stufe = (z, ico, titel, det, extra = '') => `<li class="sw-s ${z}"><span class="sw-punkt">${ic(ico, 15)}</span><div class="sw-tx"><b>${titel}</b><small>${det}</small></div><span class="sw-st ${z}">${{ gleich: t('unverändert'), anders: t('verändert'), weg: t('umgangen') }[z]}</span><span class="sw-tun">${extra}</span></li>`;
+    const stufe = (z, ico, titel, det, extra = '') => `<li class="sw-s ${z}"><span class="sw-punkt">${ic(ico, 15)}</span><div class="sw-tx"><b>${titel}</b><small>${det}</small></div><span class="sw-st ${z}">${{ gleich: t('unverändert'), transp: t('transparent'), anders: t('verändert'), weg: t('umgangen') }[z]}</span><span class="sw-tun">${extra}</span></li>`;
     const sw = [];
     sw.push(stufe('gleich', 'datei', t('Datei'), f ? h(`${codec || 'PCM'} · ${f.bits} Bit · ${khz(f.rate)} · ${kanalText(f.kanaele)}`) : t('noch nichts abgespielt')));
     const orig = !pl.modus || pl.modus.art === 'original' || pl.modus.qualitaet === 'original';
     if (!orig) sw.push(stufe('anders', 'engine', t('Übertragung'), h(t('verlustbehaftet vom Server ({q})', { q: pl.modus.qualitaet }))));
+    // verändert, aber ohne hörbaren Verlust (64 Bit, Dither, linearphasige Umrechnung): grün „transparent“ – bei 16 Bit am Gerät nicht
+    const transp = f && f.aus_format === '16 Bit' ? 'anders' : 'transp';
     const angleich = pl.einst.lautheit !== 'aus';
     const lh = angleich && tr ? pl.lautheitFuer?.(tr) : null;
-    sw.push(stufe(angleich && lh && Math.abs(lh.db || 0) > 0.05 ? 'anders' : 'gleich', 'engine', t('Lautstärke angleichen'),
+    sw.push(stufe(angleich && lh && Math.abs(lh.db || 0) > 0.05 ? transp : 'gleich', 'engine', t('Lautstärke angleichen'),
       !angleich ? t('aus') : lh ? h(`${(lh.db > 0 ? '+' : '') + zahl(Math.round(lh.db * 10) / 10)} dB${lh.art === 'album' ? ` · ${t('Album')}` : ''}`) : t('an – wartet auf den Titel'),
       schalter(angleich, `data-sw="angleich" aria-label="${h(t('Lautstärke angleichen'))}"`)));
     const rk = pl.raumklang;
@@ -844,11 +846,11 @@ function ausgabeZeichnen(app, inhalt, signal) {
     sw.push(weg === 'geteilt'
       ? stufe(f && gr && Math.abs(gr - f.rate) > 1 ? 'anders' : 'gleich', 'mixer', t('Windows-Mixer'), f && gr && Math.abs(gr - f.rate) > 1 ? h(t('mischt mit und rechnet {von} → {nach} um', { von: khz(f.rate), nach: khz(gr) })) : t('mischt Programme und Systemklänge dazu'))
       : stufe('weg', 'mixer', t('Windows-Mixer'), weg === 'asio' ? t('ASIO geht an Windows vorbei') : t('Exklusiv – Amberwave hat das Gerät für sich')));
-    sw.push(stufe(f?.umgerechnet ? 'anders' : 'gleich', 'treiber', weg === 'asio' ? t('ASIO-Treiber') : 'WASAPI', f ? h(`${gr ? khz(gr) : ''}${format ? ` · ${format}` : ''}${f.umgerechnet ? ` · ${t('fest, umgerechnet')}` : ''}${ms ? ` · ${ms}` : ''}`) : t('bereit')));
+    sw.push(stufe(f?.umgerechnet ? transp : 'gleich', 'treiber', weg === 'asio' ? t('ASIO-Treiber') : 'WASAPI', f ? h(`${gr ? khz(gr) : ''}${format ? ` · ${format}` : ''}${f.umgerechnet ? ` · ${t('fest, linearphasig umgerechnet')}` : ''}${ms ? ` · ${ms}` : ''}`) : t('bereit')));
     sw.push(stufe('gleich', 'treiber', t('Wandler'), h(g?.ausgang ? treiberName(g) : geraetName(g, false))));
     const urteil = !f ? `<div class="sw-urteil ruhe">${ic('schild', 18)}<div><b>${t('Noch nichts abgespielt')}</b><small>${t('Sobald ein Titel läuft, zeigt die Kette, was mit dem Signal passiert.')}</small></div></div>`
       : bw.stufe === 'bitgenau' ? `<div class="sw-urteil gut">${ic('schild', 18)}<div><b>${t('Bitgenau')}</b><small>${t('Jedes Sample kommt so am Wandler an, wie es in der Datei steht.')}</small></div></div>`
-      : bw.stufe === 'transparent' ? `<div class="sw-urteil leise">${ic('schild', 18)}<div><b>${t('Klanglich unverändert, nicht bitgenau')}</b><small>${h(bw.grund || '')}</small></div></div>`
+      : bw.stufe === 'transparent' ? `<div class="sw-urteil gut">${ic('schild', 18)}<div><b>${t('Transparent')}</b><small>${h(bw.grund || t('verändert, aber ohne hörbaren Verlust – nicht bitgenau'))}</small></div></div>`
       : `<div class="sw-urteil">${ic('engine', 18)}<div><b>${t('Verändert')}</b><small>${h(bw.grund || '')} · ${t('Für bitgenau: Angleich und Effekte aus, Lautstärke 100 %, Exklusiv oder ASIO.')}</small></div></div>`;
     b.innerHTML = `
       <div class="aus-kopf"><div class="aus-wort ${kopf[0]}">${kopf[1]}</div><div class="aus-kopf-tx"><b>${kopf[2]}</b><span>${kopf[3]}</span></div><span class="aus-status ${status.klasse}" title="${h(bw.grund || '')}"><i></i>${status.text}</span></div>

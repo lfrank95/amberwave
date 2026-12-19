@@ -1081,5 +1081,10 @@
  "Offline & Dateien": "Offline & files",
  "Unter der Trennfrequenz geht der Bass aller Kanäle auf den Sub.": "Below the crossover, bass from all channels goes to the sub.",
  "Lautstärke angleichen aus": "Loudness leveling off",
- "Nichts verstellt – überall gilt der Standard oder die .env.": "Nothing changed – the default or the .env applies everywhere."
+ "Nichts verstellt – überall gilt der Standard oder die .env.": "Nothing changed – the default or the .env applies everywhere.",
+ "Transparent": "Transparent",
+ "fest, linearphasig umgerechnet": "fixed, converted with linear phase",
+ "verändert, aber ohne hörbaren Verlust – nicht bitgenau": "changed, but without audible loss – not bit-perfect",
+ "Kein Windows-Mixer, keine Systemklänge – auf die feste Rate rechnet Amberwave selbst um, linearphasig und transparent.": "No Windows mixer, no system sounds – Amberwave converts to the fixed rate itself, with linear phase and transparently.",
+ "kein Windows-Mixer": "no Windows mixer"
 }

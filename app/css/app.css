@@ -2724,7 +2724,8 @@ a.einst-titel { display: block; color: var(--text-primary); font-family: var(--f
 .sw-tx b { display: block; font-size: .9rem; }
 .sw-tx small { display: block; color: var(--text-leise); font-size: .78rem; overflow-wrap: anywhere; }
 .sw-st { font-size: .7rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; border: 1px solid; white-space: nowrap; }
-.sw-st.gleich { color: var(--success); border-color: rgba(95,220,164,.4); }
+.sw-st.gleich, .sw-st.transp { color: var(--success); border-color: rgba(95,220,164,.4); }
+.sw-s.transp .sw-punkt { border-color: rgba(95,220,164,.55); color: var(--success); }
 .sw-st.anders { color: var(--accent-text); border-color: rgba(255,181,71,.45); }
 .sw-st.weg { color: var(--text-leise); border-color: var(--glass-border); border-style: dashed; }
 .sw-tun { display: flex; justify-content: flex-end; }

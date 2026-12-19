@@ -281,7 +281,7 @@ export class NerdAnsicht {
     stationen.push(!lh ? { titel: t('Lautheit'), wert: t('aus'), info: t('wie gemastert'), art: 'aus' }
       : lh.art === 'fehlt' ? { titel: t('Lautheit'), wert: t('nicht gemessen'), info: lh.geschaetzt && lh.db < 0 ? t('vorläufig {db} dB, bis die Messung da ist', { db: k(lh.db, 1) }) : t('spielt ohne Angleich'), art: 'aus' }
       : { titel: t('Lautheit'), wert: t(lh.art === 'album' ? 'Album {gain} dB' : 'Titel {gain} dB', { gain: `${lh.db > 0 ? '+' : ''}${k(lh.db)}` }),
-        info: `${k(lh.lufs)} → ${k(lh.ziel, 0)} LUFS · ${p.gainAmServer ? t('im Stream') : p.nativ ? t('Engine') : ctx ? 'Web Audio' : t('Lautstärke')}${lh.begrenzt ? ` · ${t('begrenzt')}` : ''}`, art: Math.abs(lh.db) < 0.05 ? 'gut' : 'angepasst' });
+        info: `${k(lh.lufs)} → ${k(lh.ziel, 0)} LUFS · ${p.gainAmServer ? t('im Stream') : p.nativ ? t('Engine') : ctx ? 'Web Audio' : t('Lautstärke')}${lh.begrenzt ? ` · ${t('begrenzt')}` : ''}${Math.abs(lh.db) >= 0.05 ? ` · ${t('transparent')}` : ''}`, art: 'gut' });
     // 4. Klang
     // in der eingestellten Reihenfolge, nur was wirklich im Weg ist (alles umgangen: nichts)
     const rkK = p.raumklang;
@@ -295,10 +295,12 @@ export class NerdAnsicht {
       const af = p.audio.format;
       const gr = af ? af.geraet_rate || af.aus_rate : 0;
       const umr = af && (af.umgerechnet || (!af.exklusiv && gr && Math.abs(gr - af.rate) > 1));
+      // eigene Umrechnung auf eine feste Rate (linearphasig) ist transparent; Windows-Mixer, Heruntermischen und 16 Bit nicht
+      const transp = af && af.umgerechnet && (af.exklusiv || af.asio) && af.aus_format !== '16 Bit';
       const runter = af && af.aus_kanaele < af.kanaele;
-      stationen.push({ titel: t('Ausgabe'), wert: af ? `${ausgabeWeg(af)}${p.audio.bitgenau ? ' · bitgenau' : ''}` : '–',
-        info: af ? [h(af.geraet || ''), `${h(af.aus_format || '')} / ${k(gr / 1000, gr % 1000 ? 1 : 0)} kHz`, umr ? (af.umgerechnet ? t('feste Rate: {a} → {b} kHz umgerechnet', { a: k(af.rate / 1000, 1), b: k(gr / 1000, 1) }) : t('Windows rechnet {a} → {b} kHz um', { a: k(af.rate / 1000, 1), b: k(gr / 1000, 1) })) : '', runter ? t('auf {n} Kanäle gemischt', { n: af.aus_kanaele }) : '', af.asio && af.latenz > 0 ? t('Treiber-Latenz {ms} ms', { ms: k(af.latenz / (gr || af.rate) * 1000, 1) }) : '', anlaufText(p.audio.anlauf)].filter(Boolean).join(' · ') : t('Engine startet …'),
-        art: umr || runter ? 'veraendert' : 'gut' });
+      stationen.push({ titel: t('Ausgabe'), wert: af ? `${ausgabeWeg(af)}${p.audio.bitgenau ? ' · bitgenau' : transp && !runter ? ` · ${t('transparent')}` : ''}` : '–',
+        info: af ? [h(af.geraet || ''), `${h(af.aus_format || '')} / ${k(gr / 1000, gr % 1000 ? 1 : 0)} kHz`, umr ? (af.umgerechnet ? t('feste Rate: {a} → {b} kHz linearphasig umgerechnet', { a: k(af.rate / 1000, 1), b: k(gr / 1000, 1) }) : t('Windows rechnet {a} → {b} kHz um', { a: k(af.rate / 1000, 1), b: k(gr / 1000, 1) })) : '', runter ? t('auf {n} Kanäle gemischt', { n: af.aus_kanaele }) : '', af.asio && af.latenz > 0 ? t('Treiber-Latenz {ms} ms', { ms: k(af.latenz / (gr || af.rate) * 1000, 1) }) : '', anlaufText(p.audio.anlauf)].filter(Boolean).join(' · ') : t('Engine startet …'),
+        art: runter || (umr && !transp) ? 'veraendert' : 'gut' });
     } else {
     const rate = fmt?.x?.abtastrate || 0;
     const quellRate = original ? rate : 48000;
