@@ -42,8 +42,10 @@ if (!app.requestSingleInstanceLock()) {
 /* ---------- Einstellungen (pro Windows-Benutzer) ---------- */
 const EINST_DATEI = path.join(app.getPath('userData'), 'einstellungen.json');
 let einst = { server: null, port: STANDARD_PORT, ausgabe: { geraet: '', exklusiv: false, rate: 0, aufschlag_je: {} }, fenster: null };
-const RATEN = [0, 44100, 48000, 88200, 96000, 176400, 192000];   // 0 = folgt der Datei
+const RATEN = [0, -1, 44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000];   // 0 = folgt der Datei, −1 = beste des Geräts
 const rateNormal = (r) => (RATEN.includes(Number(r)) ? Number(r) : 0);
+// „Beste des Geräts“: die höchste Rate bis 192 kHz, die der ASIO-Treiber kann (darüber verlieren viele Interfaces Kanäle)
+const BESTE_BIS = 192000;
 // Stille nach einem Ratenwechsel, sobald das Gerät stabil läuft (ms, 0–5000) – je Ausgabegerät gemerkt (ein RME braucht
 // nichts, manches USB-Interface schaltet seinen Ausgang erst nach Sekunden frei)
 const aufschlagNormal = (a) => { const n = Number(a); return Number.isFinite(n) ? Math.max(0, Math.min(5000, Math.round(n))) : 250; };
@@ -55,6 +57,34 @@ const aufschlagFuer = (geraet) => {
   if (je != null) return aufschlagNormal(je);
   return String(geraet || '').startsWith('asio:') ? 2000 : aufschlagNormal(einst.ausgabe.aufschlag ?? 250);
 };
+
+// Abtastrate am Gerät – je Treiber gemerkt wie die Pause (vorher galt eine für alle: die bleibt Vorgabe für die übrigen)
+const rateFuer = (geraet) => {
+  const je = einst.ausgabe.rate_je?.[treiberVon(geraet)];
+  return rateNormal(je != null ? je : einst.ausgabe.rate ?? 0);
+};
+/** Raten, die ein ASIO-Treiber kann (aus der letzten Abfrage, gemerkt) */
+const ratenVon = (geraet) => (einst.asio_raten?.[treiberVon(geraet)] || []).filter((r) => RATEN.includes(r) && r > 0);
+const besteRate = (geraet) => { const l = ratenVon(geraet).filter((r) => r <= BESTE_BIS); return l.length ? Math.max(...l) : 0; };
+let ratenFrage = '';
+/** Rate, die die Engine fest einstellt (0 = folgt der Datei). „Beste“ ohne bekannte Raten: Treiber fragen, bis dahin der Datei folgen */
+function engineRate(geraet) {
+  const r = rateFuer(geraet);
+  if (r !== -1) return r;
+  if (!String(geraet || '').startsWith('asio:')) return 0;
+  const b = besteRate(geraet);
+  if (!b && ratenFrage !== treiberVon(geraet)) { ratenFrage = treiberVon(geraet); setTimeout(() => engineSenden({ c: 'asio_kanaele', geraet: ratenFrage }), 300); }
+  return b;
+}
+/** Antwort des Treibers: Raten merken; ändert sich dadurch „Beste“ des gewählten Geräts, gleich an die Engine */
+function ratenMerken(treiber, raten) {
+  if (!Array.isArray(raten) || !raten.length) return;
+  const vorher = engineRate(einst.ausgabe.geraet);
+  const l = raten.map(Number).filter((r) => RATEN.includes(r) && r > 0);
+  einst.asio_raten = { ...(einst.asio_raten || {}), [treiber]: l };
+  einstSpeichern();
+  if (treiberVon(einst.ausgabe.geraet) === treiber && engineRate(einst.ausgabe.geraet) !== vorher) ausgabeAnEngine();
+}
 
 /* ---------- ASIO-Ausgänge (Busse): je Treiber eine Liste, mindestens „Stereo · Kanal 1/2“ ---------- */
 // Engine-Kanalfolge je Layout: Stereo L R, Quadro L R Ls Rs, 5.1 L R C LFE Ls Rs
@@ -204,7 +234,7 @@ function bassAnEngine(geraet) {
 }
 function ausgabeAnEngine() {
   bassAnEngine(einst.ausgabe.geraet);
-  engineSenden({ c: 'ausgabe', geraet: engineGeraet(einst.ausgabe.geraet), exklusiv: einst.ausgabe.exklusiv === true, 'w.rate': rateNormal(einst.ausgabe.rate), 'w.aufschlag': aufschlagFuer(einst.ausgabe.geraet) });
+  engineSenden({ c: 'ausgabe', geraet: engineGeraet(einst.ausgabe.geraet), exklusiv: einst.ausgabe.exklusiv === true, 'w.rate': engineRate(einst.ausgabe.geraet), 'w.aufschlag': aufschlagFuer(einst.ausgabe.geraet) });
 }
 // Antworten der Engine, auf die jemand wartet (Kanalnamen, Testton)
 let antwortWarter = [];
@@ -313,6 +343,7 @@ function engineMeldung(z) {
   for (const w of antwortWarter) if (w.passt(m)) { antwortWarter = antwortWarter.filter((x) => x !== w); w.r(m); break; }
   // Audio-Ereignisse ins Log (für Fehlersuche: Aussetzer, Formatwechsel, Anlauf, Plug-in-Ausfälle)
   if (['aussetzer', 'format', 'formatwechsel', 'anlauf', 'vstfehler', 'fehler'].includes(m.e)) log.schreiben(m.e === 'fehler' || m.e === 'aussetzer' ? 'WARN' : 'INFO', `Engine: ${z.length > 600 ? z.slice(0, 600) + '…' : z}`);
+  if (m.e === 'asio_kanaele' && m.raten) ratenMerken(treiberVon(m.geraet), m.raten);
   if (m.e === 'zeit') spielt = true;
   if (m.e === 'ende') spielt = false;
   senden('engine', tmMeldung(m));
@@ -421,16 +452,21 @@ ipcMain.on('geraet-merken', (e, w) => {
   einstSpeichern();
 });
 ipcMain.handle('ausgabe-lesen', () => {
-  const { aufschlag_je, ...rest } = einst.ausgabe;
-  return { ...rest, aufschlag: aufschlagFuer(einst.ausgabe.geraet) };
+  const { aufschlag_je, rate_je, ...rest } = einst.ausgabe;
+  const g = einst.ausgabe.geraet;
+  return { ...rest, rate: rateFuer(g), aufschlag: aufschlagFuer(g), raten: String(g || '').startsWith('asio:') ? ratenVon(g) : null, beste: besteRate(g) };
 });
 ipcMain.on('ausgabe-setzen', (e, w) => {
   if (!erlaubt(e.senderFrame?.url || '') || !w) return;
   const geraet = String(w.geraet || '');
   const je = { ...(einst.ausgabe.aufschlag_je || {}) };
   // Pause gilt je Gerät (Treiber): bei einem Gerätewechsel zählt der gemerkte Wert des neuen Geräts, nicht der mitgeschickte alte
-  if (w.aufschlag != null && treiberVon(geraet) === treiberVon(einst.ausgabe.geraet)) je[treiberVon(geraet)] = aufschlagNormal(w.aufschlag);
-  einst.ausgabe = { geraet, exklusiv: w.exklusiv === true, rate: rateNormal(w.rate ?? einst.ausgabe.rate), aufschlag_je: je };
+  const gleich = treiberVon(geraet) === treiberVon(einst.ausgabe.geraet);
+  if (w.aufschlag != null && gleich) je[treiberVon(geraet)] = aufschlagNormal(w.aufschlag);
+  // Abtastrate ebenso je Gerät
+  const rj = { ...(einst.ausgabe.rate_je || {}) };
+  if (w.rate != null && gleich && !/^(__proto__|constructor|prototype)$/.test(treiberVon(geraet))) rj[treiberVon(geraet)] = rateNormal(w.rate);
+  einst.ausgabe = { geraet, exklusiv: w.exklusiv === true, rate: einst.ausgabe.rate ?? 0, aufschlag_je: je, rate_je: rj };
   einstSpeichern();
   ausgabeAnEngine();
 });
@@ -506,9 +542,9 @@ ipcMain.handle('asio-kanaele', async (e, treiber) => {
   if (m?.namen?.length) {
     einst.asio_namen = { ...(einst.asio_namen || {}), [treiber]: m.namen.map((n) => String(n).slice(0, 40)) };
     einstSpeichern();
-    return { namen: einst.asio_namen[treiber] };
+    return { namen: einst.asio_namen[treiber], raten: ratenVon(treiber) };
   }
-  return { namen: einst.asio_namen?.[treiber] || [], fehler: tm(m?.fehler) || t('Der Treiber hat nicht geantwortet') };
+  return { namen: einst.asio_namen?.[treiber] || [], raten: ratenVon(treiber), fehler: tm(m?.fehler) || t('Der Treiber hat nicht geantwortet') };
 });
 // Testton auf einem Treiber-Ausgang (0 = erster)
 ipcMain.handle('testton', async (e, treiber, ausgang) => {

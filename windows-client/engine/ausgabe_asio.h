@@ -34,8 +34,8 @@ void asio_protokoll(char *buf, size_t n);
 int asio_gleicher_treiber(const char *g1, const char *g2);
 /** andere Kanalkarte (gleicher Treiber; wirkt beim nächsten Umstellen). 1 = geändert, 0 = gleich, −1 = anderer Treiber */
 int asio_umleiten(AsioAus *a, const char *id);
-/** Namen der Ausgänge des Treibers als JSON-Array (lädt ihn kurz, wenn keiner offen ist). 0 = gelungen */
-int asio_kanal_namen(const char *id, char *buf, size_t n, char *fehler, size_t fn);
+/** Namen der Ausgänge des Treibers als JSON-Array und die Raten, die er kann (lädt ihn kurz, wenn keiner offen ist). 0 = gelungen */
+int asio_kanal_namen(const char *id, char *buf, size_t n, char *raten, size_t rn, char *fehler, size_t fn);
 /** Einstellungsfenster des Treibers (Puffergröße usw.) */
 int asio_einstellungen(AsioAus *a);
 /** dasselbe für den gerade offenen Treiber (0 = keiner offen) */

@@ -54,6 +54,7 @@ struct AsioAus {
   // Ausgang (Bus): Kanal c der Engine → Ausgang karte[c] des Treibers. Ohne Karte: Kanal c → Ausgang c, alle Ausgänge
   int karte[32], n_karte;
   char *namen; size_t namen_n;   // B_NAMEN: Ziel für die Kanalnamen
+  char *raten; size_t raten_n;   // B_NAMEN: Ziel für die Raten, die der Treiber kann
   volatile int stellt_um;     // eigene Ratenumstellung läuft: Reset-Wünsche des Treibers dabei nicht als Verlust werten
   // Nach einer eigenen Ratenumstellung verlangen viele Treiber (z. B. Focusrite) etwas später noch einen Neustart
   // (kAsioResetRequest) oder melden die neue Rate. Innerhalb dieser Schonfrist gilt das als Teil der Umstellung: Puffer im
@@ -135,6 +136,15 @@ static void namen_json(IASIO *drv, long aus, char *buf, size_t n) {
     }
     buf[o++] = '"';
   }
+  buf[o++] = ']'; buf[o] = 0;
+}
+
+/** Raten, die der Treiber kann (canSampleRate), als JSON-Array – für „Beste des Geräts“ und die Auswahl in den Einstellungen */
+static void raten_json(IASIO *drv, char *buf, size_t n) {
+  static const int R[] = {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000};
+  size_t o = 0; buf[o++] = '[';
+  for (size_t i = 0; i < sizeof R / sizeof R[0] && o + 12 < n; i++)
+    if (drv->lpVtbl->canSampleRate(drv, R[i]) == ASE_OK) o += (size_t)snprintf(buf + o, n - o, "%s%d", o > 1 ? "," : "", R[i]);
   buf[o++] = ']'; buf[o] = 0;
 }
 
@@ -428,7 +438,7 @@ static void *treiber_thread(void *arg) {
       if (b == B_START) { treiber_puffer_leeren(a); takt_zuruecksetzen(a); erg = a->drv->lpVtbl->start(a->drv) == ASE_OK; if (erg) { a->laeuft = 1; proto_text("gestartet"); } }
       else if (b == B_STOPP) { if (a->laeuft) a->drv->lpVtbl->stop(a->drv); a->laeuft = 0; treiber_puffer_leeren(a); erg = 1; }
       else if (b == B_PANEL) erg = a->drv->lpVtbl->controlPanel(a->drv) == ASE_OK;
-      else if (b == B_NAMEN) { if (a->namen) namen_json(a->drv, a->aus_kan, a->namen, a->namen_n); erg = 1; }
+      else if (b == B_NAMEN) { if (a->namen) namen_json(a->drv, a->aus_kan, a->namen, a->namen_n); if (a->raten) raten_json(a->drv, a->raten, a->raten_n); erg = 1; }
       else if (b == B_ENDE) schliessen_im_thread(a);
       else if (b == B_UMSTELLEN) {
         // Treiber bleibt geladen: anhalten, Puffer weg, neue Rate, neue Puffer (viel schneller als neu laden)
@@ -688,16 +698,16 @@ int asio_umleiten(AsioAus *a, const char *id) {
   return 1;
 }
 
-int asio_kanal_namen(const char *id, char *buf, size_t n, char *fehler, size_t fn) {
+int asio_kanal_namen(const char *id, char *buf, size_t n, char *raten, size_t rn, char *fehler, size_t fn) {
   char t[80]; int k[32];
   karte_lesen(id, t, sizeof t, k);
   pthread_mutex_lock(&laden_m);
   int erg = -1;
   if (aktiv) {
     if (!strcmp(aktiv->id, t)) {
-      aktiv->namen = buf; aktiv->namen_n = n;
+      aktiv->namen = buf; aktiv->namen_n = n; aktiv->raten = raten; aktiv->raten_n = rn;
       erg = befehl(aktiv, B_NAMEN, 3000) ? 0 : -1;
-      aktiv->namen = NULL;
+      aktiv->namen = NULL; aktiv->raten = NULL;
       if (erg) snprintf(fehler, fn, "ASIO-Treiber antwortet nicht");
     } else snprintf(fehler, fn, "Ein anderer ASIO-Treiber ist gerade offen");
   } else {
@@ -713,7 +723,7 @@ int asio_kanal_namen(const char *id, char *buf, size_t n, char *fehler, size_t f
       void *fenster = NULL;
 #endif
       long ein = 0, aus = 0;
-      if (d->lpVtbl->init(d, fenster) && d->lpVtbl->getChannels(d, &ein, &aus) == ASE_OK && aus > 0) { namen_json(d, aus, buf, n); erg = 0; }
+      if (d->lpVtbl->init(d, fenster) && d->lpVtbl->getChannels(d, &ein, &aus) == ASE_OK && aus > 0) { namen_json(d, aus, buf, n); raten_json(d, raten, rn); erg = 0; }
       else snprintf(fehler, fn, "ASIO-Treiber startet nicht");
       d->lpVtbl->Release(d);
     }

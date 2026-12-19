@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1-beta.26 – Windows client: fixed sample rate per device, "Best of the device"
+- **No more clicks when the sample rate changes: keep the interface at one rate.** *Settings → Output → Sample rate at the device* now has **Best of the device** for ASIO: the highest rate up to 192 kHz that the driver supports (shown next to it, e.g. "Best of the device (192 kHz)"). The interface then stays at that rate; files at other rates are converted with linear phase (artefacts below −150 dB), so changing between a 44.1 kHz and a 96 kHz album is gapless and without the switch-over the interface used to click on. The fixed rates on offer are now the ones the ASIO driver actually supports, up to 384 kHz.
+- **The sample rate is remembered per device**, like the pause after switching – e.g. *Best* on the ASIO interface and *Follows the file* on the HDMI receiver. The previous single setting stays the default for devices without their own.
+
 ## 0.9.1-beta.25 – USB creator: enter any Wi-Fi
 - **USB creator: Wi-Fi name and password.** Until now the creator could only pass on the Wi-Fi the PC itself was connected to. Now *Include Wi-Fi …* (or *Change …* next to the detected one) opens a small window: networks in range to pick from – for ones saved in Windows the password is filled in by itself – or type the name and password (paste works, *Show* reveals it). Useful when the PC is on a cable or the Amberwave device stands somewhere else. Amberwave OS uses this Wi-Fi by itself whenever no network cable is plugged in – during setup and on the installed system; with a cable plugged in the cable takes precedence.
 - **Amberwave OS: Wi-Fi keys saved by Windows as 64 hex digits** (instead of the password) now work too.

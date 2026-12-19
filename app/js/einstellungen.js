@@ -773,7 +773,7 @@ function ausgabeZeichnen(app, inhalt, signal) {
     <div class="einst-karte" data-k="geraete"><h2><span>${t('Ausgabegerät')}</span><span class="einst-chip" data-geraete-zahl></span></h2><div class="aus-geraete" data-geraete><div class="lade"></div></div></div>
     ${karte('', `
       ${zeile('modus', t('Modus'), '<span data-modus-text></span>', segment([['geteilt', t('Geteilt')], ['exklusiv', t('Exklusiv')]], 'geteilt', `data-modus aria-label="${h(t('Modus'))}"`))}
-      ${zeile('rate', `<label for="en-rate">${t('Abtastrate am Gerät')}</label>`, t('„Folgt der Datei“ bleibt bitgenau, das Interface schaltet bei jedem Wechsel um. Fest: anderes wird linearphasig umgerechnet (Störungen unter −150 dB), Übergänge bleiben lückenlos.'), `<select id="en-rate" class="einst-feld" data-n-rate><option value="0">${t('Folgt der Datei')}</option>${[44100, 48000, 88200, 96000, 176400, 192000].map((r) => `<option value="${r}">${t('Fest {rate}', { rate: khz(r) })}</option>`).join('')}</select>`)}
+      ${zeile('rate', `<label for="en-rate">${t('Abtastrate am Gerät')}</label>`, t('„Folgt der Datei“ bleibt bitgenau, das Interface schaltet aber bei jedem Ratenwechsel um – manche knacken dabei. Fest bzw. „Beste des Geräts“: das Interface bleibt auf einer Rate, anderes wird linearphasig umgerechnet (Störungen unter −150 dB), Übergänge bleiben lückenlos. Gemerkt für dieses Gerät.'), '<select id="en-rate" class="einst-feld" data-n-rate></select>')}
       ${zeile('aufschlag', `<label for="en-aufschlag">${t('Pause nach dem Umschalten')}</label>`, t('Wie beim CD-Wechsel: lieber kurz Stille als ein abgeschnittener Anfang. Manche Interfaces geben ihren Ausgang nach einem Ratenwechsel erst spät frei. Gemerkt für dieses Gerät.') + ' <span class="aus-zeitleiste" data-zeitleiste></span>', `<select id="en-aufschlag" class="einst-feld" data-n-aufschlag>${AUFSCHLAG_STUFEN.map(([w, tx]) => `<option value="${w}">${tx}</option>`).join('')}</select>`)}
       ${zeile('asio', t('ASIO-Treiber'), t('Puffergröße und Taktquelle stellt das Treiberfenster des Herstellers ein.'), `<button type="button" class="btn btn-zweit btn-klein" data-n-asio>${t('Treiber-Einstellungen …')}</button>`, 'data-asio-zeile hidden')}
     `)}
@@ -977,9 +977,31 @@ function ausgabeZeichnen(app, inhalt, signal) {
     modus.querySelectorAll('button').forEach((b) => { b.setAttribute('aria-checked', String(b.dataset.w === (wahl.exklusiv || asio ? 'exklusiv' : 'geteilt'))); b.disabled = asio; });
     $('[data-modus-text]').textContent = asio ? t('ASIO geht an Windows vorbei und ist immer exklusiv.') : t('Exklusiv: bitgenau, Amberwave belegt das Gerät allein. Geteilt: andere Programme bleiben hörbar.');
     $('[data-asio-zeile]').hidden = !asio;
-    rate.value = String(wahl.rate || 0);
+    rateOptionen();
     aufschlag.value = String(wahl.aufschlag ?? 250);
     if (!aufschlag.value) aufschlag.value = '250';
+  };
+  // Abtastrate: bei ASIO nur die Raten, die der Treiber kann, dazu „Beste des Geräts“ (höchste bis 192 kHz)
+  const ratenGeholt = new Set();
+  const rateOptionen = () => {
+    const asio = istAsioId(wahl.geraet);
+    const treiber = String(wahl.geraet || '').split('#')[0];
+    const bekannt = asio && Array.isArray(wahl.raten) && wahl.raten.length ? wahl.raten : null;
+    if (asio && !bekannt && !ratenGeholt.has(treiber) && nativ.asioKanaele) {
+      ratenGeholt.add(treiber);
+      nativ.asioKanaele(treiber).then((k) => {
+        if (!k?.raten?.length || String(wahl.geraet || '').split('#')[0] !== treiber) return;
+        const bis = k.raten.filter((r) => r <= 192000);
+        wahl = { ...wahl, raten: k.raten, beste: bis.length ? Math.max(...bis) : 0 };
+        rateOptionen();
+      }).catch(() => {});
+    }
+    const liste = bekannt || [44100, 48000, 88200, 96000, 176400, 192000];
+    rate.innerHTML = `<option value="0">${t('Folgt der Datei')}</option>`
+      + (asio ? `<option value="-1">${wahl.beste ? h(t('Beste des Geräts ({rate})', { rate: khz(wahl.beste) })) : t('Beste des Geräts')}</option>` : '')
+      + liste.map((r) => `<option value="${r}">${t('Fest {rate}', { rate: khz(r) })}</option>`).join('');
+    rate.value = String(wahl.rate || 0);
+    if (!rate.value) rate.value = '0';
   };
   const zeitleiste = () => {
     const a = pl.audio.anlaufLetzt;
@@ -997,7 +1019,7 @@ function ausgabeZeichnen(app, inhalt, signal) {
   const geraetWaehlen = async (id) => {
     if (id === wahl.geraet) return;
     wahl = { ...wahl, geraet: id };
-    pl.nativAusgabeSetzen({ geraet: id, exklusiv: wahl.exklusiv, rate: wahl.rate });   // Pause: die gemerkte des Geräts
+    pl.nativAusgabeSetzen({ geraet: id, exklusiv: wahl.exklusiv });   // Rate und Pause: die gemerkten des Geräts
     await new Promise((r) => setTimeout(r, 150));
     try { const w = await nativ.ausgabeLesen(); wahl = { ...wahl, ...w }; pl.nativAusgabe = { ...pl.nativAusgabe, ...w }; } catch (e) { /* egal */ }
     reglerZeigen(); liste(); buehne();

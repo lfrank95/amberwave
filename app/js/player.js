@@ -217,8 +217,12 @@ export class Player extends EventTarget {
       if (je[werte.geraet] != null) this.lautstaerkeSetzen(je[werte.geraet]);
       try { localStorage.setItem('aw_laut_je', JSON.stringify(je)); } catch (e) { /* egal */ }
     }
-    this.nativAusgabe = { ...this.nativAusgabe, ...werte };
+    const wechsel = werte.geraet !== undefined && werte.geraet !== alt;
+    // anderes Gerät: Rate und Pause gelten je Gerät – nicht die des alten mitschicken, die gemerkten neu lesen
+    const { rate, aufschlag, raten, beste, ...bleibt } = this.nativAusgabe;
+    this.nativAusgabe = { ...(wechsel ? bleibt : this.nativAusgabe), ...werte };
     nativ.ausgabeSetzen(this.nativAusgabe);
+    if (wechsel) nativ.ausgabeLesen?.().then((w) => { if (w && w.geraet === this.nativAusgabe.geraet) { this.nativAusgabe = { ...this.nativAusgabe, ...w }; this.melden('zustand'); } }).catch(() => {});
     this.melden('zustand');
     this.ausgangBassLaden();
   }

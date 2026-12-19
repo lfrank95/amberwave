@@ -11,7 +11,7 @@
 //   ausgabe   geraet, exklusiv(bool)            Gerät wählen (leer = Standardgerät). ASIO: „asio:{CLSID}#0,1,…“ = Ausgang
 //                                              (Kanal c der Engine → Treiber-Ausgang c-ter Eintrag); gleicher Treiber,
 //                                              anderer Ausgang: umleiten ohne Neuladen
-//   asio_kanaele geraet                        → {"e":"asio_kanaele","geraet","namen":[…]} bzw. fehler
+//   asio_kanaele geraet                        → {"e":"asio_kanaele","geraet","namen":[…],"raten":[…]} bzw. fehler
 //   testton   geraet, w.ms                      rosa Rauschen (−20 dBFS) auf dem Ausgang → {"e":"testton","ok"|"fehler"}
 //   laden     id, url, kopf, pos, spielen       Titel sofort laden (alles andere verwerfen), ab pos Sekunden
 //   vormerken id, url, kopf                    nächsten Titel vormerken (lückenloser Übergang); url leer = keiner
@@ -1269,9 +1269,9 @@ static void abschnitte_neu_basieren(Abschnitt *ab, int *n_ab, uint64_t dev_w, in
 
 static void *kanaele_thread(void *arg) {
   char *g = arg;
-  char *buf = malloc(16384), fehler[300] = "", j1[600], j2[400];
-  int ok = asio_kanal_namen(g + 5, buf, 16384, fehler, sizeof fehler) == 0;
-  if (ok) melden("{\"e\":\"asio_kanaele\",\"geraet\":%s,\"namen\":%s}", js(j1, sizeof j1, g), buf);
+  char *buf = malloc(16384), raten[160] = "[]", fehler[300] = "", j1[600], j2[400];
+  int ok = asio_kanal_namen(g + 5, buf, 16384, raten, sizeof raten, fehler, sizeof fehler) == 0;
+  if (ok) melden("{\"e\":\"asio_kanaele\",\"geraet\":%s,\"namen\":%s,\"raten\":%s}", js(j1, sizeof j1, g), buf, raten);
   else melden("{\"e\":\"asio_kanaele\",\"geraet\":%s,\"fehler\":%s}", js(j1, sizeof j1, g), js(j2, sizeof j2, fehler[0] ? fehler : "geht nicht"));
   free(buf); free(g);
   return NULL;
