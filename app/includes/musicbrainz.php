@@ -16,7 +16,12 @@ require_once __DIR__ . '/bilder.php';
  * - Übernehmen respektiert gesperrte Felder; Manuelles bleibt immer erhalten.
  */
 
-final class MbFehler extends RuntimeException
+class MbFehler extends RuntimeException
+{
+}
+
+/** MusicBrainz ist überlastet (503/429) oder Amberwave pausiert gerade die Anfragen – kein Fehler der Suche selbst */
+final class MbUeberlastet extends MbFehler
 {
 }
 
@@ -66,6 +71,7 @@ function http_holen(string $url, array $kopf = [], int $timeout = 20, int $max_b
     for ($sprung = 0; ; $sprung++) {
         $ch = curl_init($ziel);
         $puffer = '';
+        $retry_after = null;
         $gleicher_host = strtolower((string) parse_url($ziel, PHP_URL_HOST)) === $start_host;
         curl_setopt_array($ch, [
             CURLOPT_FOLLOWLOCATION => false,
@@ -75,6 +81,12 @@ function http_holen(string $url, array $kopf = [], int $timeout = 20, int $max_b
             CURLOPT_USERAGENT => dienst_von($ziel) === 'MusicBrainz' ? mb_user_agent() : amberwave_user_agent(),
             CURLOPT_ENCODING => '',
             CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_HEADERFUNCTION => static function ($c, string $zeile) use (&$retry_after): int {
+                if (preg_match('/^retry-after:\s*(\d{1,6})\s*$/i', $zeile, $m)) {
+                    $retry_after = (int) $m[1];   // Sekunden (die Datumsform ignorieren wir)
+                }
+                return strlen($zeile);
+            },
             CURLOPT_WRITEFUNCTION => static function ($c, string $teil) use (&$puffer, $max_bytes): int {
                 if (strlen($puffer) + strlen($teil) > $max_bytes) {
                     return 0; // zu groß -> abbrechen
@@ -103,7 +115,7 @@ function http_holen(string $url, array $kopf = [], int $timeout = 20, int $max_b
     if ($ok === false && $status === 0) {
         throw new MbFehler(t('Keine Verbindung: {fehler}', ['fehler' => $fehler ?: t('unbekannter Fehler')]));
     }
-    return ['status' => $status, 'body' => $puffer, 'typ' => $typ];
+    return ['status' => $status, 'body' => $puffer, 'typ' => $typ, 'retry_after' => $retry_after];
 }
 
 /**
@@ -156,6 +168,115 @@ function mb_takt_warten(): void
     fclose($h);
 }
 
+/* ---------- Rücksicht auf musicbrainz.org: Vorrang für Suchen von Hand, gemeinsame Pause bei Überlastung ----------
+ * Ein Zustand für alle PHP-Prozesse (Datei im Cache-Ordner, unter flock):
+ *  - vorrang_bis: solange jemand von Hand bei MusicBrainz sucht (und 90 s danach), stellt sich alles im Hintergrund hinten an
+ *  - pause_bis:   nach Überlastung (503/429 – Retry-After oder mehrere hintereinander) fragt niemand, bis sie abläuft
+ * Gilt nur für musicbrainz.org; ein eigener Spiegel hat keine Mengenbegrenzung.
+ */
+const MB_VORRANG_S = 90;
+
+/**
+ * Wie dieser Prozess fragt: 'vorne' (von Hand: Suche, Vergleich, Übernehmen – Standard im Browser), 'nebenbei' (beim Ansehen
+ * einer Seite mitgeholt, z. B. Genres eines Künstlers: wartet nie, nimmt sonst den Cache) oder 'hinten' (Hintergrundjobs –
+ * Standard auf der Kommandozeile: wartet, bis MusicBrainz frei ist). $neu setzt den Modus und gibt den alten zurück.
+ */
+function mb_modus(?string $neu = null): string
+{
+    static $modus = null;
+    $alt = $modus ?? (PHP_SAPI === 'cli' ? 'hinten' : 'vorne');
+    if ($neu !== null && in_array($neu, ['vorne', 'nebenbei', 'hinten'], true)) {
+        $modus = $neu;
+    }
+    return $alt;
+}
+
+/** Zustand lesen bzw. mit $fn ändern (unter Sperre). Felder: pause_bis, vorrang_bis, folge (503 hintereinander), grund */
+function mb_zustand_aendern(?callable $fn = null): array
+{
+    $leer = ['pause_bis' => 0.0, 'vorrang_bis' => 0.0, 'folge' => 0, 'grund' => ''];
+    $ordner = konfig()['pfade']['cache'] . '/tmp';
+    if (!is_dir($ordner)) {
+        @mkdir($ordner, 0775, true);
+    }
+    $h = @fopen($ordner . '/musicbrainz.zustand.json', 'c+');
+    if (!$h) {
+        return $leer;
+    }
+    flock($h, $fn ? LOCK_EX : LOCK_SH);
+    $z = json_decode((string) stream_get_contents($h), true);
+    $z = is_array($z) ? $z + $leer : $leer;
+    if ($fn) {
+        $z = $fn($z);
+        ftruncate($h, 0);
+        rewind($h);
+        fwrite($h, (string) json_encode($z));
+        fflush($h);
+    }
+    flock($h, LOCK_UN);
+    fclose($h);
+    return $z;
+}
+
+/** Für die Anzeige: Sekunden Pause bzw. Vorrang, die noch laufen */
+function mb_zustand(): array
+{
+    if (mb_eigener_server()) {
+        return ['pause' => 0, 'vorrang' => 0, 'eigener_server' => true];
+    }
+    $z = mb_zustand_aendern();
+    $jetzt = microtime(true);
+    return ['pause' => max(0, (int) ceil($z['pause_bis'] - $jetzt)), 'vorrang' => max(0, (int) ceil($z['vorrang_bis'] - $jetzt)),
+        'grund' => (string) $z['grund'], 'eigener_server' => false];
+}
+
+/** Abgewiesen (503/429): mitzählen und – mit Retry-After oder ab der dritten Abweisung in Folge – allen eine Pause verordnen */
+function mb_abgewiesen(?int $retry_after, int $status): void
+{
+    mb_zustand_aendern(static function (array $z) use ($retry_after, $status): array {
+        $z['folge'] = (int) $z['folge'] + 1;
+        $s = $retry_after !== null && $retry_after > 0 ? min(600, $retry_after) : ($z['folge'] >= 3 ? min(600, 30 * 2 ** min(5, $z['folge'] - 3)) : 0);
+        if ($s > 0) {
+            $z['pause_bis'] = max((float) $z['pause_bis'], microtime(true) + $s);
+            $z['grund'] = $retry_after !== null ? 'retry_after' : 'status_' . $status;
+        }
+        return $z;
+    });
+}
+
+/** Erfolg: die Zählung der Abweisungen zurücksetzen (nur schreiben, wenn nötig) */
+function mb_angenommen(): void
+{
+    if ((int) mb_zustand_aendern()['folge'] > 0) {
+        mb_zustand_aendern(static fn(array $z): array => ['folge' => 0, 'grund' => ''] + $z);
+    }
+}
+
+/** Hintergrund: warten, solange jemand von Hand sucht oder die Pause läuft */
+function mb_hinten_warten(): void
+{
+    for (;;) {
+        $z = mb_zustand_aendern();
+        $rest = max((float) $z['pause_bis'], (float) $z['vorrang_bis']) - microtime(true);
+        if ($rest <= 0) {
+            return;
+        }
+        usleep((int) (min($rest, 5.0) * 1000000));
+    }
+}
+
+/** Ältester Stand aus dem Cache, der in dieser Anfrage wegen einer Störung statt einer frischen Antwort genommen wurde (0 = keiner) */
+function mb_alter_cache(?int $neu = null): int
+{
+    static $stand = 0;
+    if ($neu === 0) {
+        $stand = 0;
+    } elseif ($neu !== null) {
+        $stand = $stand ? min($stand, $neu) : $neu;
+    }
+    return $stand;
+}
+
 function mb_cache_datei(string $url): string
 {
     $o = konfig()['pfade']['cache'] . '/musicbrainz';
@@ -165,24 +286,74 @@ function mb_cache_datei(string $url): string
     return $o . '/' . hash('sha256', $url) . '.json';
 }
 
-/** Anfrage an die MusicBrainz-API (JSON), mit Cache. $ttl = 0 erzwingt eine frische Abfrage. */
+/**
+ * Anfrage an die MusicBrainz-API (JSON), mit Cache. $ttl = 0 erzwingt eine frische Abfrage.
+ * Ist MusicBrainz überlastet oder nicht erreichbar, kommt die letzte gespeicherte Antwort, auch wenn sie abgelaufen ist
+ * (mb_alter_cache() sagt, von wann). Vorrang und Pause siehe oben.
+ */
 function mb_abfrage(string $pfad, array $param = [], int $ttl = 86400): array
 {
     $param['fmt'] = 'json';
     $url = mb_basis() . '/' . ltrim($pfad, '/') . '?' . http_build_query($param, '', '&', PHP_QUERY_RFC3986);
     $cache = mb_cache_datei($url);
-    if ($ttl > 0 && is_file($cache) && filemtime($cache) > time() - $ttl) {
-        $d = json_decode((string) file_get_contents($cache), true);
-        if (is_array($d)) {
-            return $d;
+    $alt = null;
+    if (is_file($cache)) {
+        $alt = json_decode((string) file_get_contents($cache), true);
+        if (is_array($alt) && $ttl > 0 && filemtime($cache) > time() - $ttl) {
+            return $alt;
         }
     }
-    for ($versuch = 1; $versuch <= 3; $versuch++) {
+    $aus_cache = static function () use ($alt, $cache): ?array {
+        if (!is_array($alt)) {
+            return null;
+        }
+        mb_alter_cache((int) filemtime($cache));
+        return $alt;
+    };
+    $fremd = !mb_eigener_server();
+    $modus = mb_modus();
+    if ($fremd && $modus === 'vorne') {
+        mb_zustand_aendern(static fn(array $z): array => ['vorrang_bis' => max((float) $z['vorrang_bis'], microtime(true) + MB_VORRANG_S)] + $z);
+    }
+    $versuche = $modus === 'hinten' ? 5 : ($modus === 'vorne' ? 2 : 1);
+    $r = ['status' => 0, 'body' => '', 'retry_after' => null];
+    $keine_verbindung = '';
+    $pausiert = 0;
+    for ($versuch = 1; $versuch <= $versuche; $versuch++) {
+        if ($fremd) {
+            if ($modus === 'hinten') {
+                mb_hinten_warten();
+            } else {
+                $z = mb_zustand_aendern();
+                $rest = (float) $z['pause_bis'] - microtime(true);
+                // „nebenbei“ lässt auch einer Suche von Hand den Vortritt
+                if ($modus === 'nebenbei') {
+                    $rest = max($rest, (float) $z['vorrang_bis'] - microtime(true));
+                }
+                if ($rest > 0) {
+                    $pausiert = (int) ceil($rest);
+                    break;
+                }
+            }
+        }
         mb_takt_warten();
-        $r = http_holen($url, ['Accept: application/json'], 30);
+        try {
+            $r = http_holen($url, ['Accept: application/json'], 30);
+        } catch (MbFehler $e) {
+            $keine_verbindung = $e->getMessage();   // Verbindung weg: das ist kein Grund für eine Pause
+            break;
+        }
         if ($r['status'] === 503 || $r['status'] === 429) {
-            sleep($versuch * 2); // MusicBrainz bremst – kurz warten und erneut versuchen
+            if ($fremd) {
+                mb_abgewiesen($r['retry_after'] ?? null, $r['status']);
+            }
+            if ($versuch < $versuche && $modus !== 'hinten') {
+                sleep(min((int) ($r['retry_after'] ?? $versuch * 2), 4));   // von Hand: kurz, sonst lieber den Cache
+            }
             continue;
+        }
+        if ($r['status'] === 200 && $fremd) {
+            mb_angenommen();
         }
         break;
     }
@@ -193,10 +364,27 @@ function mb_abfrage(string $pfad, array $param = [], int $ttl = 86400): array
         throw new MbFehler(t('MusicBrainz hat die Anfrage abgelehnt (ungültige Suche).'));
     }
     if ($r['status'] !== 200) {
-        throw new MbFehler(t('MusicBrainz antwortet gerade nicht (Status {status}). Bitte später erneut versuchen.', ['status' => $r['status']]));
+        if (($c = $aus_cache()) !== null) {
+            return $c;
+        }
+        if ($pausiert > 0) {
+            throw new MbUeberlastet(mb_modus() === 'nebenbei' && (float) mb_zustand_aendern()['pause_bis'] <= microtime(true)
+                ? t('MusicBrainz ist gerade für eine Suche von Hand reserviert.')
+                : t('MusicBrainz ist überlastet – Amberwave pausiert die Anfragen noch {s} s. Danach bitte erneut versuchen.', ['s' => $pausiert]));
+        }
+        if ($keine_verbindung !== '') {
+            throw new MbFehler($keine_verbindung);
+        }
+        if ($r['status'] === 503 || $r['status'] === 429) {
+            throw new MbUeberlastet(t('MusicBrainz ist gerade überlastet und hat die Anfrage abgewiesen (Status {status}). Bitte gleich erneut versuchen.', ['status' => $r['status']]));
+        }
+        throw new MbFehler(t('MusicBrainz antwortet mit einem Fehler (Status {status}). Bitte später erneut versuchen.', ['status' => $r['status']]));
     }
     $d = json_decode($r['body'], true);
     if (!is_array($d)) {
+        if (($c = $aus_cache()) !== null) {
+            return $c;
+        }
         throw new MbFehler(t('Unerwartete Antwort von MusicBrainz.'));
     }
     @file_put_contents($cache . '.tmp', $r['body']);
@@ -375,6 +563,10 @@ function mb_editionen_suchen(string $titel, string $kuenstler, ?string $rg_mbid 
     }
     $editionen = [];   // mbid => kurz + rg
     $gruppen = [];     // rg mbid => info
+    // Scheitert ein Teil (MusicBrainz überlastet), kommt das schon Gefundene trotzdem – mit Hinweis; ein erneuter Klick holt
+    // nur, was fehlt (alles Gelungene liegt im Cache)
+    $teilweise = false;
+    mb_alter_cache(0);
     $merken = static function (array $r) use (&$editionen, &$gruppen): void {
         $rg = $r['release-group'] ?? null;
         if (!$rg || empty($rg['id'])) {
@@ -429,19 +621,27 @@ function mb_editionen_suchen(string $titel, string $kuenstler, ?string $rg_mbid 
             }
             return $n;
         };
-        $holen($titelQ . $kuenstlerQ);
+        $holen($titelQ . $kuenstlerQ);   // ohne die genaue Suche gibt es nichts zu zeigen: Fehler gehen hier durch
         // 2. unscharf: Wörter statt Phrase (andere Satzzeichen, „&“ statt „and“, fehlende Wörter im Tag) – nur, wenn die genaue Suche wenig brachte
         $woerter = mb_lucene_woerter($kern);
         $passt = static fn(array $gr) => (bool) array_filter($gr, static fn($g) => mb_album_aehnlich($titel, $g['titel']) >= 0.5);
         if (!$passt($gruppen) && $woerter !== '') {
             // Bindewörter weglassen: im Tag „Simon and Garfunkel“, bei MusicBrainz „Simon & Garfunkel“
             $kw = $kuenstlerKern !== '' ? mb_lucene_woerter((string) preg_replace('/(^|\s)(and|und|et|y|the|die|der|das|&|\+)(?=\s|$)/iu', ' ', $kuenstlerKern)) : '';
-            $holen('(release:(' . $woerter . ') OR releasegroup:(' . $woerter . '))' . ($kw !== '' ? ' AND artist:(' . $kw . ')' : ''), 100);
+            try {
+                $holen('(release:(' . $woerter . ') OR releasegroup:(' . $woerter . '))' . ($kw !== '' ? ' AND artist:(' . $kw . ')' : ''), 100);
+            } catch (MbFehler $e) {
+                $teilweise = true;
+            }
         }
         // 3. ohne Künstler (andere Schreibweise des Künstlers, „Various Artists“ falsch getaggt) – nur, wenn bisher kein
         // Album mit passendem Titel dabei ist; was dabei herauskommt, wird unten nach dem Titel gefiltert
         if (!$passt($gruppen) && $kuenstlerQ !== '') {
-            $holen($titelQ, 100);
+            try {
+                $holen($titelQ, 100);
+            } catch (MbFehler $e) {
+                $teilweise = true;
+            }
         }
         // Treffer, die nur zufällig ein Wort teilen, nicht weiter verfolgen: MusicBrainz-Punkte durch eigene Titelähnlichkeit dämpfen
         foreach ($gruppen as $gid => &$g) {
@@ -451,36 +651,53 @@ function mb_editionen_suchen(string $titel, string $kuenstler, ?string $rg_mbid 
         unset($g);
     }
 
-    // Vollständige Editionslisten für die besten Alben (und eine vorgegebene Release Group)
+    // Vollständige Editionsliste nur für das beste Album (und eine vorgegebene Release Group) – die nächsten guten Treffer
+    // bekommen „Alle Editionen laden“ (eine Anfrage erst, wenn man sie braucht: schont MusicBrainz)
     $vollstaendig = [];
     if (ist_uuid($rg_mbid)) {
         $vollstaendig[] = strtolower((string) $rg_mbid);
     }
     $nach_score = $gruppen;
     uasort($nach_score, static fn($a, $b) => $b['score'] <=> $a['score']);
+    $gute = 0;
     foreach ($nach_score as $gid => $g) {
-        if (count($vollstaendig) >= 3) {
+        if ($g['score'] < 80 || $gute >= 3) {
             break;
         }
-        if ($g['score'] >= 80 && !in_array($gid, $vollstaendig, true)) {
+        $gute++;
+        if (!$vollstaendig || ($gute === 1 && !in_array($gid, $vollstaendig, true) && !ist_uuid($rg_mbid))) {
             $vollstaendig[] = $gid;
         }
     }
-    foreach ($vollstaendig as $gid) {
+    foreach ($vollstaendig as $i => $gid) {
         $offset = 0;
-        do {
-            $d = mb_abfrage('release', ['release-group' => $gid, 'inc' => 'media+labels+artist-credits+release-groups', 'limit' => 100, 'offset' => $offset], 86400);
-            $liste = $d['releases'] ?? [];
-            foreach ($liste as $r) {
-                $r['release-group'] ??= ['id' => $gid];
-                $merken($r);
+        $d = [];
+        try {
+            do {
+                $d = mb_abfrage('release', ['release-group' => $gid, 'inc' => 'media+labels+artist-credits+release-groups', 'limit' => 100, 'offset' => $offset], 86400);
+                $liste = $d['releases'] ?? [];
+                foreach ($liste as $r) {
+                    $r['release-group'] ??= ['id' => $gid];
+                    $merken($r);
+                }
+                $offset += count($liste);
+            } while ($liste && $offset < (int) ($d['release-count'] ?? 0) && $offset < 500);
+        } catch (MbFehler $e) {
+            // nur ein Teil der Liste: was da ist, zeigen; „Alle Editionen laden“ holt den Rest (ein vorgegebenes Album allein: Fehler)
+            if (!$gruppen && $titel === '') {
+                throw $e;
             }
-            $offset += count($liste);
-        } while ($liste && $offset < (int) ($d['release-count'] ?? 0) && $offset < 500);
+            $teilweise = true;
+            $d = ['release-count' => PHP_INT_MAX];
+        }
         if (isset($gruppen[$gid])) {
             $gruppen[$gid]['vollstaendig'] = $offset >= (int) ($d['release-count'] ?? 0);
         }
     }
+    foreach ($gruppen as &$g) {
+        $g['nachladbar'] = !$g['vollstaendig'];
+    }
+    unset($g);
 
     foreach ($editionen as $e) {
         $gruppen[$e['rg']]['editionen'][] = $e;
@@ -497,7 +714,7 @@ function mb_editionen_suchen(string $titel, string $kuenstler, ?string $rg_mbid 
         $gruppen = array_filter($gruppen, static fn($g) => $g['titel_passung'] >= 0.34 || $g['mbid'] === strtolower((string) $rg_mbid));
         $editionen = array_merge(...array_values(array_map(static fn($g) => $g['editionen'], $gruppen)) ?: [[]]);
     }
-    return ['gruppen' => array_values($gruppen), 'anzahl' => count($editionen)];
+    return ['gruppen' => array_values($gruppen), 'anzahl' => count($editionen), 'teilweise' => $teilweise, 'aus_cache' => mb_alter_cache() ?: null];
 }
 
 /** Editionen bewerten: Wie gut passen sie zu unserer Edition (Trackanzahl, Jahr, Titel, Künstler)? */

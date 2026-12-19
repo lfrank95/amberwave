@@ -373,5 +373,9 @@
  "Du hast schon 40 eigene Impulsantworten – bitte erst welche löschen.": "You already have 40 impulse responses of your own – please delete some first.",
  "Bitte den Einrichtungscode eintragen. Er steht auf dem Bildschirm des Geräts und wurde im USB-Ersteller angezeigt.": "Please enter the setup code. It is shown on the device's screen and was shown by the USB creator.",
  "Der Einrichtungscode stimmt nicht. Er steht auf dem Bildschirm des Geräts und wurde im USB-Ersteller angezeigt.": "The setup code is not right. It is shown on the device's screen and was shown by the USB creator.",
- "MusicBrainz-Server: eine Adresse wie http://192.168.1.10:5000 – oder leer für musicbrainz.org.": "MusicBrainz server: an address like http://192.168.1.10:5000 – or empty for musicbrainz.org."
+ "MusicBrainz-Server: eine Adresse wie http://192.168.1.10:5000 – oder leer für musicbrainz.org.": "MusicBrainz server: an address like http://192.168.1.10:5000 – or empty for musicbrainz.org.",
+ "MusicBrainz antwortet mit einem Fehler (Status {status}). Bitte später erneut versuchen.": "MusicBrainz returned an error (status {status}). Please try again later.",
+ "MusicBrainz ist gerade für eine Suche von Hand reserviert.": "MusicBrainz is reserved for a manual search right now.",
+ "MusicBrainz ist gerade überlastet und hat die Anfrage abgewiesen (Status {status}). Bitte gleich erneut versuchen.": "MusicBrainz is overloaded right now and turned the request away (status {status}). Please try again in a moment.",
+ "MusicBrainz ist überlastet – Amberwave pausiert die Anfragen noch {s} s. Danach bitte erneut versuchen.": "MusicBrainz is overloaded – Amberwave is pausing its requests for another {s} s. Please try again after that."
 }

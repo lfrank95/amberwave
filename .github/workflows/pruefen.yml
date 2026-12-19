@@ -19,6 +19,10 @@ jobs:
           php-version: '8.3'
       - name: PHP syntax
         run: find app -name '*.php' -print0 | xargs -0 -n1 -P4 php -l > /dev/null
+      - name: MusicBrainz – Vorrang, Pause, Cache bei Störung
+        run: |
+          python3 tests/mb_attrappe.py 8777 & sleep 1
+          php tests/musicbrainz_test.php
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020   # v4
         with:
           node-version: '20'

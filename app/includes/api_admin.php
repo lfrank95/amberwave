@@ -62,7 +62,7 @@ function api_admin_scan_status(): array
     $kein_zugriff = $letzter ? (int) db_wert("SELECT COUNT(*) FROM scan_fehler WHERE lauf_id = :l AND fehler LIKE 'Kein Zugriff%'", ['l' => $letzter]) : 0;
     $nutzer = function_exists('posix_geteuid') ? posix_geteuid() . ':' . posix_getegid() : '';
     return ['laufend' => $laufend ? scan_objekt($laufend) : null, 'laeufe' => $laeufe, 'fehler' => $fehler, 'kein_zugriff' => $kein_zugriff, 'benutzer' => $nutzer,
-        'auto_stunden' => (int) einstellung('scan_auto_stunden')];
+        'auto_stunden' => (int) einstellung('scan_auto_stunden'), 'musicbrainz' => (static function () { require_once __DIR__ . '/musicbrainz.php'; return mb_zustand(); })()];
 }
 
 function api_admin_scan_starten(array $user): array

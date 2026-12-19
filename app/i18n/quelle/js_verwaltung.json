@@ -1446,5 +1446,12 @@
  "welche wird angezeigt?": "which one is shown?",
  "z. B. „[Disc 2]“ als eigene Edition": "e.g. \"[Disc 2]\" as its own edition",
  "{n} warten": "{n} waiting",
- "{ordner} ist im Container nicht vorhanden – MUSIK_PFAD prüfen.": "{ordner} does not exist in the container – check MUSIK_PFAD."
+ "{ordner} ist im Container nicht vorhanden – MUSIK_PFAD prüfen.": "{ordner} does not exist in the container – check MUSIK_PFAD.",
+ "Alle Editionen laden": "Load all editions",
+ "Hintergrund wartet noch {s} s": "background waits another {s} s",
+ "Lädt …": "Loading …",
+ "MusicBrainz ist gerade überlastet – ein Teil der Suche fehlt. „Suchen“ holt nur den Rest, das Gefundene liegt schon im Cache.": "MusicBrainz is overloaded right now – part of the search is missing. “Search” fetches only the rest; what was found is already cached.",
+ "Zum Teil aus dem Cache vom {zeit}, weil MusicBrainz gerade nicht antwortet.": "Partly from the cache of {zeit}, because MusicBrainz isn't responding right now.",
+ "frei für deine Suche": "free for your search",
+ "überlastet – Amberwave fragt in {s} s wieder": "overloaded – Amberwave asks again in {s} s"
 }

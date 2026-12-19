@@ -719,11 +719,15 @@ export const verwaltungsAnsichten = {
         const laeuft = l.filter((x) => ['laeuft', 'fertig'].includes(x.status)).length, wartet = l.filter((x) => x.status === 'gesendet').length, probl = l.filter((x) => x.status === 'fehler').length;
         if (laeuft || wartet || probl) jobs.push(job(t('Downloads'), tn(laeuft, '1 läuft', '{n} laufen'), null, `${t('{n} warten', { n: zahl(wartet) })} · ${tn(probl, '1 Problem', '{n} Probleme')}`));
       }
+      // MusicBrainz: Pause nach Überlastung bzw. für eine Suche von Hand freigehalten (Hintergrund wartet)
+      const mbz = scan?.musicbrainz;
+      if (mbz?.pause) jobs.push(job('MusicBrainz', t('Pause'), null, t('überlastet – Amberwave fragt in {s} s wieder', { s: zahl(mbz.pause) })));
+      else if (mbz?.vorrang) jobs.push(job('MusicBrainz', t('frei für deine Suche'), null, t('Hintergrund wartet noch {s} s', { s: zahl(mbz.vorrang) })));
       const lz = sl ? null : (scan?.laeufe || [])[0] || ls;
       if (!sl) jobs.push(job(t('Einlesen'), lz ? h(datumZeit(lz.beendet || lz.gestartet)) : t('Noch nie'), null,
         lz ? t('{n} Dateien · {neu} neu · {g} geändert · {e} entfernt', { n: zahl(lz.gesamt), neu: zahl(lz.neu), g: zahl(lz.geaendert), e: zahl(lz.entfernt) }) : '',
         `<button type="button" class="btn btn-zweit btn-klein vwu-scan" data-ue-scan>${icon('verlauf', 15)}<span>${t('Jetzt einlesen')}</span></button>`));
-      return { html: `<h2>${t('Läuft gerade')}</h2>${jobs.join('')}`, aktiv: !!sl || !!(lh?.aktiv && lh.laeuft && lh.gemessen < lh.dateien) || mj.status === 'laeuft' };
+      return { html: `<h2>${t('Läuft gerade')}</h2>${jobs.join('')}`, aktiv: !!sl || !!(lh?.aktiv && lh.laeuft && lh.gemessen < lh.dateien) || mj.status === 'laeuft' || !!(mbz?.pause || mbz?.vorrang) };
     };
     const jobs0 = jobsHtml(scan, meta, lh, dl, r.letzter_scan);
 
@@ -1383,6 +1387,7 @@ export const verwaltungsAnsichten = {
             <span class="marke">${h([TYP_NAMEN[g.typ] || g.typ, ...(g.zusatz || []).map((z) => ZUSATZ_NAMEN[z] || z)].join(' · '))}</span>${g.erstjahr ? `<span class="marke">${g.erstjahr}</span>` : ''}
             ${g.album_verknuepft ? `<span class="marke marke-akzent">${t('aktuell verknüpftes Album')}</span>` : ''}
             <span class="hinweis" style="font-size:.85rem">${tn(g.editionen.length, '{n} Edition', '{n} Editionen')}${g.vollstaendig ? '' : t(' (aus der Suche)')}</span>
+            ${g.nachladbar ? `<button type="button" class="btn btn-zweit btn-klein" data-nachladen="${h(g.mbid)}">${t('Alle Editionen laden')}</button>` : ''}
             <a href="https://musicbrainz.org/release-group/${h(g.mbid)}" target="_blank" rel="noopener" style="font-size:.85rem;margin-left:auto">${t('bei MusicBrainz ↗')}</a>
           </div>
           <div class="tabelle-scroll"><table class="abgleich-tabelle"><thead><tr><th></th><th>${t('Datum')}</th><th>${t('Land')}</th><th>${t('Format')}</th><th>${t('Titel ')}</th><th>${t('Label / Katalognr.')}</th><th>Barcode</th><th></th></tr></thead><tbody>
@@ -1395,7 +1400,10 @@ export const verwaltungsAnsichten = {
             <td><button type="button" class="btn btn-zweit btn-klein" data-vergleich="${h(e.mbid)}">${t('Vergleichen')}</button></td></tr>`).join('')}
           </tbody></table></div></div>`;
       }).join('');
-      box.innerHTML = `${ausDisko && disko ? `<button type="button" class="pille dl-zurueck" data-zur-disko style="margin-bottom:12px">${h(t('‹ Zurück zu den Veröffentlichungen von {name}', { name: disko.kuenstler.name }))}</button>` : ''}<div class="filterleiste">
+      // MusicBrainz überlastet: was da ist, zeigen – mit Hinweis, was fehlt bzw. von wann der Cache ist
+      const stoerung = [ergebnis.teilweise ? t('MusicBrainz ist gerade überlastet – ein Teil der Suche fehlt. „Suchen“ holt nur den Rest, das Gefundene liegt schon im Cache.') : '',
+        ergebnis.aus_cache ? t('Zum Teil aus dem Cache vom {zeit}, weil MusicBrainz gerade nicht antwortet.', { zeit: datumZeit(new Date(ergebnis.aus_cache * 1000).toISOString()) }) : ''].filter(Boolean);
+      box.innerHTML = `${ausDisko && disko ? `<button type="button" class="pille dl-zurueck" data-zur-disko style="margin-bottom:12px">${h(t('‹ Zurück zu den Veröffentlichungen von {name}', { name: disko.kuenstler.name }))}</button>` : ''}${stoerung.length ? `<p class="hinweis mb-stoerung">${icon('info', 15)} ${stoerung.map(h).join(' ')}</p>` : ''}<div class="filterleiste">
           <span class="hinweis">${tn(ergebnis.gruppen.length, '{a} Editionen in {n} Album gefunden', '{a} Editionen in {n} Alben gefunden', { a: ergebnis.anzahl })}</span><span class="abstand"></span>
           <label class="checkbox-zeile" style="margin:0"><input type="checkbox" data-fp ${filter.passend ? 'checked' : ''}> ${t('Nur passende Titelanzahl ({n})', { n: ed.dateien })}</label>
           <select data-fl><option value="">${t('Alle Länder')}</option>${[...laender].sort((a, b) => land(a).localeCompare(land(b), locale)).map((l) => `<option value="${h(l)}" ${filter.land === l ? 'selected' : ''}>${h(land(l))}</option>`).join('')}</select>
@@ -1406,6 +1414,23 @@ export const verwaltungsAnsichten = {
       box.querySelectorAll('[data-mb-thumb]').forEach((i) => i.addEventListener('error', () => { i.style.visibility = 'hidden'; }));
       box.querySelector('[data-fl]').addEventListener('change', (e) => { filter.land = e.target.value; zeichnen(); });
       box.querySelector('[data-ff]').addEventListener('change', (e) => { filter.format = e.target.value; zeichnen(); });
+    };
+    // Editionsliste eines Albums nachladen (nur wenn man sie braucht – schont MusicBrainz) und in die Ergebnisse einsetzen
+    const nachladen = async (rg, knopf) => {
+      knopf.disabled = true; knopf.textContent = t('Lädt …');
+      try {
+        const r = await api.get(`/admin/editionen/${id}/mb-gruppe/${rg}`, { signal });
+        const neu = (r.gruppen || []).find((g) => g.mbid === rg);
+        const i = ergebnis.gruppen.findIndex((g) => g.mbid === rg);
+        if (neu && i >= 0) ergebnis.gruppen[i] = { ...ergebnis.gruppen[i], ...neu, album_verknuepft: ergebnis.gruppen[i].album_verknuepft || neu.album_verknuepft };
+        ergebnis.anzahl = ergebnis.gruppen.reduce((n, g) => n + g.editionen.length, 0);
+        if (r.aus_cache) ergebnis.aus_cache = ergebnis.aus_cache ? Math.min(ergebnis.aus_cache, r.aus_cache) : r.aus_cache;
+        zeichnen();
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+        toast(e.message, 'fehler');
+        knopf.disabled = false; knopf.textContent = t('Alle Editionen laden');
+      }
     };
     const suchen = async (titel, kuenstler, mitRg = false) => {
       ausDisko = false;
@@ -1438,6 +1463,8 @@ export const verwaltungsAnsichten = {
       if (kb) { diskoLaden(kb.dataset.k); return; }
       const art = e.target.closest('[data-art]');
       if (art) { artFilter.has(art.dataset.art) ? artFilter.delete(art.dataset.art) : artFilter.add(art.dataset.art); kuenstlerZeichnen(); return; }
+      const nl = e.target.closest('[data-nachladen]');
+      if (nl) { nachladen(nl.dataset.nachladen, nl); return; }
       const rg = e.target.closest('[data-rg]');
       if (rg) { gruppeLaden(rg.dataset.rg); return; }
       const z = e.target.closest('[data-vergleich], .abgleich-zeile');

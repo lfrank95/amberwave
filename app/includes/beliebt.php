@@ -115,6 +115,8 @@ function api_kuenstler_beliebt(array $user, int $kid): array
     $hinweise = [];
 
     // ---- Genres ----
+    // beim Ansehen nebenbei geholt: nie warten, einer Suche von Hand und einer Pause den Vortritt lassen (sonst Cache)
+    mb_modus('nebenbei');
     if ($mbid && ($k['genres_am'] === null || strtotime((string) $k['genres_am']) < time() - 30 * 86400)) {
         try {
             $a = mb_abfrage('artist/' . $mbid, ['inc' => 'aliases+artist-rels+url-rels+genres'], 7 * 86400);
