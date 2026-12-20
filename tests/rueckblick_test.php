@@ -4,6 +4,7 @@
 // „Weiterhören von einem anderen Gerät“ (Karte und Übernehmen samt Pause-Befehl ans andere Gerät).
 declare(strict_types=1);
 require_once __DIR__ . '/../app/includes/api.php';
+require_once __DIR__ . '/../app/includes/bilder.php';
 require_once __DIR__ . '/../app/includes/api_bibliothek.php';
 require_once __DIR__ . '/../app/includes/api_nutzer.php';
 require_once __DIR__ . '/../app/includes/fernsteuerung.php';
