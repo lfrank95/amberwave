@@ -104,7 +104,8 @@ $pruef(array_column($zerlegt, 'name') === ['Earth, Wind & Fire', 'A', 'B', 'C'] 
 $roh = (int) db_wert("SELECT id FROM kuenstler WHERE name = 'Editorband feat. Gast Eins'");
 kuenstler_aufteilen_in($admin, $roh, null);
 $c2 = (int) db_wert('SELECT credit_id FROM tracks WHERE id = :t', ['t' => $tid['Zwei']]);
-$pruef(array_column(credit_liste($c2), 'name') === ['Editorband', 'Gast Eins'] && credit_liste($c2)[0]['verbindung'] === ' feat. ', 'Aufteilen: Titel „Zwei“ hat jetzt zwei echte Künstler');
+$teile2 = db_alle('SELECT name_als, verbindung FROM credit_namen WHERE credit_id = :c ORDER BY pos', ['c' => $c2]); // credit_liste() merkt sich Credits je Aufruf
+$pruef(array_column($teile2, 'name_als') === ['Editorband', 'Gast Eins'] && ($teile2[0]['verbindung'] ?? '') === ' feat. ', 'Aufteilen: Titel „Zwei“ hat jetzt zwei echte Künstler (' . json_encode($teile2, JSON_UNESCAPED_UNICODE) . ')');
 $pruef(!db_wert('SELECT id FROM kuenstler WHERE id = :k', ['k' => $roh]), 'Aufteilen: der Text-Künstler ist weg');
 
 // ---------- Zusammenführen ----------
