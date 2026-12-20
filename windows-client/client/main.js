@@ -1039,7 +1039,9 @@ let vorschauNativ = false;   // die Taskleisten-Vorschau (Cover, Knöpfe) macht 
 
 /** Client-Fenster an amberwave-medien.exe melden (für die Taskleisten-Vorschau); versteckt/zu = 0 */
 function medienFenster() {
-  if (!medienBereit) return;
+  // Vorschau-Tab (Cover als Vorschaubild über amberwave-medien.exe) ist aus: Windows 11 zeigt den Tab nicht an, und die
+  // Knöpfe unter der Vorschau gingen damit verloren. Electrons eigene Vorschau (Knöpfe, Ausschnitt) bleibt.
+  if (!medienBereit || process.env.AW_VORSCHAU_TAB !== '1') return;
   let hwnd = '0';
   try {
     if (fenster && !fenster.isDestroyed() && fenster.isVisible()) {

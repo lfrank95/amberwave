@@ -649,6 +649,22 @@ static void befehl(const std::string &zeile) {
     kn_zurueck = f[1] == "1";
     kn_weiter = f[2] == "1";
     knoepfeSetzen();
+  } else if (c == "probe" && f.size() >= 2) {
+    // Prüfung: darf dieses Programm einem fremden Fenster ein eigenes Vorschaubild geben? (DWM, prozessübergreifend)
+    HWND z = (HWND)(uintptr_t)_strtoui64(f[1].c_str(), NULL, 10);
+    BOOL ja = TRUE;
+    HRESULT h1 = DwmSetWindowAttribute(z, DWMWA_FORCE_ICONIC_REPRESENTATION, &ja, sizeof ja);
+    HRESULT h2 = DwmSetWindowAttribute(z, DWMWA_HAS_ICONIC_BITMAP, &ja, sizeof ja);
+    void *bits = nullptr;
+    HBITMAP bmp = dib(64, 64, &bits);
+    HRESULT h3 = bmp ? DwmSetIconicThumbnail(z, bmp, 0) : E_FAIL;
+    if (bmp) DeleteObject(bmp);
+    ja = FALSE;
+    DwmSetWindowAttribute(z, DWMWA_HAS_ICONIC_BITMAP, &ja, sizeof ja);
+    DwmSetWindowAttribute(z, DWMWA_FORCE_ICONIC_REPRESENTATION, &ja, sizeof ja);
+    char t[96];
+    snprintf(t, sizeof t, "probe\t0x%08lx\t0x%08lx\t0x%08lx", (unsigned long)h1, (unsigned long)h2, (unsigned long)h3);
+    melden(t);
   } else if (c == "fenster" && f.size() >= 2) {
     vorschauFuer((HWND)(uintptr_t)_strtoui64(f[1].c_str(), NULL, 10));
   } else if (c == "texte" && f.size() >= 5) {

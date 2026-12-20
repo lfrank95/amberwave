@@ -158,6 +158,10 @@ jobs:
           $w.WriteLine("zustand`tpause"); $w.WriteLine("knoepfe`t0`t1"); $w.WriteLine("fenster`t0"); $w.Flush()
           $z = & $naechste 10000
           if ($z -ne "vorschau`taus") { Write-Host "::error title=Vorschau::Abmelden ohne Antwort ($z)"; $p.Kill(); exit 1 }
+          # Darf ein anderes Programm einem Fenster (hier Notepad) ein Vorschaubild geben? Nur zur Information
+          $w.WriteLine("probe`t$([int64]$np.MainWindowHandle)"); $w.Flush()
+          $z = & $naechste 10000
+          Write-Host "::notice title=DWM-Probe::$z (Attribut Iconic, Attribut Bitmap, Vorschaubild setzen)"
           $np | Stop-Process -Force -ErrorAction SilentlyContinue
           if ($p.HasExited) { Write-Host "::error title=Medienfeld::abgestürzt nach der Vorschau (Code $($p.ExitCode))"; exit 1 }
           $w.Close()
