@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.1-beta.35 – Taskbar preview fixed
+- **Taskbar preview: buttons are back, now with the cover.** The approach from beta.33 (a separate preview registered as a "tab") was not shown by Windows 11 and took the previous/play/next buttons with it. The client now sets the cover as the preview image of its own window through a small built-in module (Windows only allows this to the program that owns the window); the buttons stay as before. Hovering the preview still shows the whole window. Without a cover, or if Windows refuses, the previous preview is used; the client log says why.
+
 ## 0.9.1-beta.34 – Devices stay the same, cover for Windows
 - **A new login no longer adds a new device.** The Android app and the Windows client now identify themselves to the server with a fixed id of their own. Logging in again on the same device – after the login expired, after lost cookies or under a different server address (home network ↔ on the road) – keeps the same device in the list instead of adding a new one. Existing devices take over the id the first time they sign in again. Browsers keep using their device cookie as before.
 - **Android app:** when the app found the server under a new address in the home network, it carried the login over as cookies that ended with the app – the next start needed a new login, and the server saw a new device. They now keep their lifetime.
