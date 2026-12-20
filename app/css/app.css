@@ -5512,3 +5512,27 @@ details > summary > h2 > svg:last-child, details > summary > svg:last-child { tr
     .kachel-bild img, .kachel:hover .kachel-bild img.da { transform: none !important; }
     .btn:active, .btn-ico:active, .pille:active, .me-tab:active, .kachel-play:active { transform: none !important; }
 }
+
+/* Reiterwechsel: die Markierung gleitet zum neuen Reiter, die Seite kommt aus seiner Richtung */
+.inhalt.seite-rein-rechts { animation: seite-rein-rechts var(--dauer-l) var(--kurve-raus) both; }
+.inhalt.seite-rein-links { animation: seite-rein-links var(--dauer-l) var(--kurve-raus) both; }
+@keyframes seite-rein-rechts { from { opacity: 0; transform: translateX(26px); } }
+@keyframes seite-rein-links { from { opacity: 0; transform: translateX(-26px); } }
+.haupt-nav.mit-pille { position: relative; isolation: isolate; }
+.tabs.mit-pille { isolation: isolate; }   /* .tabs ist am Handy schon fixed – das reicht als Bezug für die Pille */
+.nav-pille { position: absolute; left: 0; top: 0; z-index: -1; border-radius: 999px; pointer-events: none; opacity: 0;
+    transition: transform .42s var(--kurve-feder), width .42s var(--kurve-feder), height .3s var(--kurve-raus), opacity .2s linear; }
+.nav-pille.da { opacity: 1; }
+.haupt-nav .nav-pille { background: var(--accent-gradient); box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.haupt-nav.mit-pille a.an { background: transparent; }
+.haupt-nav.mit-pille a { transition: color .3s var(--kurve-raus), background-color .2s linear; }
+.haupt-nav.mit-pille a svg { transition: stroke .3s var(--kurve-raus); }
+.tabs .nav-pille { background: color-mix(in srgb, var(--accent-a) 17%, transparent); }
+.tabs.mit-pille a { transition: color .3s var(--kurve-raus); }
+.tabs a.neu-an svg { animation: reiter-hupf .5s var(--kurve-feder); }
+@keyframes reiter-hupf { 0% { transform: scale(.82); } 55% { transform: scale(1.12) translateY(-1px); } 100% { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+    .inhalt.seite-rein-rechts, .inhalt.seite-rein-links { animation: blende .15s linear both !important; }
+    .nav-pille { transition: opacity .15s linear !important; }
+    .tabs a.neu-an svg { animation: none; }
+}

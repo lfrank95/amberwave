@@ -45,6 +45,8 @@ import { offline, offlineWunsch } from './offline.js';
 import { symbolSvg, symbolVon, ausgangName, treiberVon } from './ausgaenge.js';
 
 /** Bereich einer Listen-Seite (bestimmt den aktiven Navigationspunkt) – Detailseiten liefern null */
+const MEHR_BEREICHE = ['/playlists', '/favoriten', '/verlauf', '/genres', '/profil', '/einstellungen', '/verwaltung', '/mehr', '/downloads', '/connect'];
+
 function bereichVon(pfad) {
   if (/^\/(alben|kuenstler|playlists)\/\d+$/.test(pfad)) return null;
   if (pfad === '/') return '/';
@@ -528,6 +530,7 @@ class App {
     if (!bereich) bereich = (neuerEintrag ? this.bereich : history.state?.bereich) || naturBereich(pfad);
     if (neuerEintrag && ziel !== vorher) history.pushState({ aw: (history.state?.aw || 0) + 1, bereich }, '', ziel);
     else if (history.state?.bereich !== bereich) history.replaceState({ ...(history.state || { aw: 0 }), bereich }, '');
+    const seitlich = this.navRichtung(this.bereich, bereich);
     this.bereich = bereich;
     this.leiste?.jetztSchliessen();
     this.navMarkieren(bereich);
@@ -535,7 +538,7 @@ class App {
     this.abbruch?.abort();
     this.abbruch = new AbortController();
     const signal = this.abbruch.signal;
-    const wechsel = this.seitenwechsel(this.gezeichnet || vorher, pfad + url.search, neuerEintrag, behalten);
+    const wechsel = this.seitenwechsel(this.gezeichnet || vorher, pfad + url.search, neuerEintrag, behalten, seitlich);
     const route = this.route(pfad);
     if (!route) {
       this.inhalt.innerHTML = `<div class="leer"><h3>${t('Seite nicht gefunden')}</h3><p><a href="/" data-link>${t('Zur Startseite')}</a></p></div>`;
@@ -564,7 +567,7 @@ class App {
    * schreibt; erst wenn das länger dauert, kommt ein Ladekreis. Die neue Seite gleitet dann herein (vorwärts von unten,
    * zurück von oben). Innerhalb der Einstellungen und des Editors bleibt die Seite ruhig – dort bewegt sich nur der Inhalt.
    */
-  seitenwechsel(von, nach, vor, behalten) {
+  seitenwechsel(von, nach, vor, behalten, seitlich = 0) {
     const main = this.inhalt;
     this._wechsel?.stopp();
     const basis = (p) => String(p || '').split('?')[0].replace(/\/+$/, '');
@@ -572,7 +575,7 @@ class App {
     const editor = (p) => (basis(p).match(/^\/verwaltung\/(?:album|kuenstler)\/(\d+)/) || [])[0];
     const ruhig = behalten || (!!this.gezeichnet && basis(von) === basis(nach)) || (einst(von) && einst(nach)) || (!!editor(von) && editor(von) === editor(nach));
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    main.classList.remove('seite-rein', 'seite-rein-zurueck', 'frisch');
+    main.classList.remove('seite-rein', 'seite-rein-zurueck', 'seite-rein-rechts', 'seite-rein-links', 'frisch');
     if (!ruhig) main.classList.add('seite-weg');
     let erledigt = false;
     const istLade = () => main.children.length === 1 && main.firstElementChild.classList.contains('lade');
@@ -584,9 +587,10 @@ class App {
       if (vor && !behalten) window.scrollTo(0, 0);
       if (ruhig || still) return;
       void main.offsetWidth;
-      main.classList.add(vor ? 'seite-rein' : 'seite-rein-zurueck', 'frisch');
+      // Reiterwechsel (Start → Alben …): von der Seite, in der Richtung des Reiters; sonst vorwärts von unten, zurück von oben
+      main.classList.add(seitlich > 0 ? 'seite-rein-rechts' : seitlich < 0 ? 'seite-rein-links' : vor ? 'seite-rein' : 'seite-rein-zurueck', 'frisch');
       clearTimeout(this._wechselEnde); clearTimeout(this._frischEnde);
-      this._wechselEnde = setTimeout(() => main.classList.remove('seite-rein', 'seite-rein-zurueck'), 1100);
+      this._wechselEnde = setTimeout(() => main.classList.remove('seite-rein', 'seite-rein-zurueck', 'seite-rein-rechts', 'seite-rein-links'), 1100);
       // Kacheln und Titel, die kurz nach dem Wechsel kommen (Liste lädt nach), kommen noch gestaffelt herein
       this._frischEnde = setTimeout(() => main.classList.remove('frisch'), 2400);
     };
@@ -656,7 +660,7 @@ class App {
     const nr = this.navNr;
     const alt = this.inhalt;
     const neu = alt.cloneNode(false);
-    neu.classList.remove('seite-rein', 'seite-rein-zurueck', 'seite-weg', 'frisch');
+    neu.classList.remove('seite-rein', 'seite-rein-zurueck', 'seite-rein-rechts', 'seite-rein-links', 'seite-weg', 'frisch');
     const titel = document.title;
     try {
       await route.fn({ app: this, ziel: neu, param: route.param, query: url.searchParams, signal: ctrl.signal, wiederherstellen: true, leise: true });
@@ -762,13 +766,63 @@ class App {
   }
 
   navMarkieren(bereich) {
-    const mehrBereiche = ['/playlists', '/favoriten', '/verlauf', '/genres', '/profil', '/einstellungen', '/verwaltung', '/mehr', '/downloads', '/connect'];
     this.wurzel.querySelectorAll('[data-nav]').forEach((a) => {
       const n = a.dataset.nav;
-      const an = n === bereich || (n === '/mehr' && mehrBereiche.includes(bereich) && a.closest('.tabs'));
+      const an = n === bereich || (n === '/mehr' && MEHR_BEREICHE.includes(bereich) && a.closest('.tabs'));
+      if (an && !a.classList.contains('an') && a.closest('.tabs')) {
+        a.classList.remove('neu-an'); void a.offsetWidth; a.classList.add('neu-an');   // Symbol hüpft kurz
+        setTimeout(() => a.classList.remove('neu-an'), 600);
+      }
       a.classList.toggle('an', !!an);
       if (an) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
+    this.navPillen();
+  }
+
+  /** Die sichtbare Navigation (oben die Leiste, am Handy die Reiter unten) */
+  sichtbareNav() {
+    for (const n of this.wurzel.querySelectorAll('.tabs, .haupt-nav')) if (n.getClientRects().length) return n;
+    return null;
+  }
+
+  /** Richtung eines Reiterwechsels: +1 nach rechts (Alben → Künstler), -1 nach links, 0 kein Reiterwechsel */
+  navRichtung(alt, neu) {
+    if (!alt || !neu || alt === neu) return 0;
+    const nav = this.sichtbareNav();
+    if (!nav) return 0;
+    const reiter = [...nav.querySelectorAll('[data-nav]')].map((a) => a.dataset.nav);
+    const stelle = (b) => { const i = reiter.indexOf(b); return i >= 0 || !nav.classList.contains('tabs') ? i : MEHR_BEREICHE.includes(b) ? reiter.indexOf('/mehr') : -1; };
+    const a = stelle(alt), b = stelle(neu);
+    return a < 0 || b < 0 || a === b ? 0 : b > a ? 1 : -1;
+  }
+
+  /** Markierung des aktiven Reiters gleitet zum neuen (oben: die Amber-Pille, unten: die Fläche hinter dem Symbol) */
+  navPillen(sofort = false) {
+    for (const nav of this.wurzel.querySelectorAll('.haupt-nav, .tabs')) {
+      let p = nav.querySelector(':scope > .nav-pille');
+      if (!p) {
+        p = document.createElement('span');
+        p.className = 'nav-pille';
+        p.setAttribute('aria-hidden', 'true');
+        nav.append(p);   // am Ende: zählt bei :nth-child der Reiter nicht mit
+        nav.classList.add('mit-pille');
+        sofort = true;
+        if (window.ResizeObserver) new ResizeObserver(() => this.navPillen(true)).observe(nav);
+      }
+      const a = nav.querySelector('[data-nav].an');
+      if (!a || !nav.offsetWidth) { p.classList.remove('da'); continue; }
+      const ziel = nav.classList.contains('tabs') ? (a.querySelector('svg') || a) : a;
+      const nr = nav.getBoundingClientRect(), zr = ziel.getBoundingClientRect();
+      const tabs = nav.classList.contains('tabs');
+      const w = tabs ? zr.width + 30 : zr.width, hh = tabs ? zr.height + 8 : zr.height;
+      const x = zr.left - nr.left - nav.clientLeft - (tabs ? 15 : 0), y = zr.top - nr.top - nav.clientTop - (tabs ? 4 : 0);
+      const ohne = sofort || !p.classList.contains('da');
+      if (ohne) p.style.transition = 'none';
+      p.style.width = `${w}px`; p.style.height = `${hh}px`;
+      p.style.transform = `translate(${x}px, ${y}px)`;
+      p.classList.add('da');
+      if (ohne) { void p.offsetWidth; p.style.transition = ''; }
+    }
   }
 
   /** Grüne Zahl am Dashboard-Knopf: wie viele gerade hören */
