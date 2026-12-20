@@ -79,7 +79,7 @@ $pruef(!(int) db_wert("SELECT COUNT(*) FROM fern_befehle WHERE ziel_id = :g AND 
 $zustand['spielt'] = true;
 db_tun('UPDATE fern_praesenz SET zustand = :z, zuletzt_am = NOW(3) WHERE geraet_id = :g', ['z' => json_encode($zustand), 'g' => $handy]);
 $u2 = fern_uebernehmen($user);
-$pruef($u2['online'] && $u2['pos'] > 300 && (int) db_wert("SELECT COUNT(*) FROM fern_befehle WHERE ziel_id = :g AND befehl = 'holen'", ['g' => $handy]) === 1, 'Übernehmen: online → Stelle weitergerechnet, dort pausiert');
+$pruef($u2['online'] && $u2['pos'] > 200 && $u2['pos'] <= 239 && (int) db_wert("SELECT COUNT(*) FROM fern_befehle WHERE ziel_id = :g AND befehl = 'holen'", ['g' => $handy]) === 1, 'Übernehmen: online → Stelle weitergerechnet (höchstens bis zum Titelende), dort pausiert');
 // fremdes Gerät: nicht erlaubt
 $fremd = db_einfuegen("INSERT INTO users (vorname, nachname, benutzername, email, passwort_hash, rolle, status) VALUES ('F', 'F', 'fremd', 'fremd@example.invalid', 'x', 'user', 'aktiv')");
 try {
