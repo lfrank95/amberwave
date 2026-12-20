@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1-beta.33 – Cover in the taskbar preview and on the lock screen
+- **Taskbar preview shows the cover:** hovering Amberwave in the taskbar now shows the album cover as the preview image (instead of a cut-out of the window), with the track title above it and previous, play/pause and next below. Hovering the preview still shows the whole window. Clicking it brings Amberwave to the front, the close button on the preview closes it. Should Windows refuse this, the client falls back to the previous preview.
+- **Cover on the lock screen:** the cover is now handed to Windows in a form other system parts (lock screen) can read as well, not only the media flyout.
+
 ## 0.9.1-beta.32 – Year in review, rediscover, continue from another device
 - **Fixed: the volume slider in the Windows client did nothing** – it jumped straight back to 100 %. Moving the slider first switched mute off, and in the Windows client that reported a volume change immediately, which reset the slider to the old value before the new one was read. The slider (player bar and *Now playing*) now works again; mute only reports a change when it really changes.
 - **Continue from another device:** if one of your other devices played something in the last 12 hours and nothing is playing here, the start page shows *Continue from {device}* with the track and position – one tap continues here with the queue and position from there, and the other device pauses if it is still on. The device list (*Play on*) also has a *bring here* button next to your own devices, even when they are offline.
