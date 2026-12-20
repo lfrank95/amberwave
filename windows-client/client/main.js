@@ -5,7 +5,7 @@
 // wird das Heimnetz durchsucht (anderer Server-IP? derselbe Server wird an seinem Ausweis erkannt – ein Schlüssel, den
 // der Server mit einer Unterschrift belegt; ältere Server ohne Ausweis am Namen bzw. der öffentlichen Adresse).
 // Sonst: Einrichtungsseite (Suche, Liste, Adresse von Hand).
-const { app, BrowserWindow, ipcMain, session, globalShortcut, Tray, Menu, shell, nativeImage, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, session, globalShortcut, Tray, Menu, shell, nativeImage, dialog, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -924,6 +924,10 @@ function fensterSicherstellen() {
   // Autostart mit Windows: unsichtbar im Infobereich starten
   const versteckt = process.argv.includes('--versteckt') && !fensterGezeigt && tray;
   fenster.once('ready-to-show', () => { if (!versteckt) { fenster.show(); fensterGezeigt = true; } });
+  // neues Fenster: Taskleisten-Knöpfe und Vorschau neu setzen (beim Zeigen – erst dann hat es einen Taskleisten-Knopf)
+  knoepfeKennung = null; clipKennung = null;
+  fenster.on('show', () => { knoepfeKennung = null; clipKennung = null; setTimeout(vorschauAktualisieren, 300); });
+  fenster.on('resize', () => setTimeout(vorschauAktualisieren, 50));
   fenster.on('page-title-updated', (_e, t) => { titelText = String(t || '').slice(0, 120); trayAktualisieren(); });
   fenster.webContents.on('did-change-theme-color', (_e, farbe) => titelFarbe(farbe || TITEL_FARBE));
   fenster.webContents.setWindowOpenHandler(({ url }) => {
@@ -1007,12 +1011,181 @@ function trayAktualisieren() {
   ]));
 }
 
+const MEDIENTASTEN = { MediaPlayPause: 'playpause', MediaNextTrack: 'next', MediaPreviousTrack: 'prev', MediaStop: 'stop' };
+/** Medientasten als globale Tastenkürzel – nur solange das Windows-Medienfeld nicht läuft (das bringt die Tasten selbst mit) */
 function medientasten() {
-  const tasten = { MediaPlayPause: 'playpause', MediaNextTrack: 'next', MediaPreviousTrack: 'prev', MediaStop: 'stop' };
-  for (const [taste, art] of Object.entries(tasten)) {
-    try { globalShortcut.register(taste, () => senden('taste', art)); } catch (e) { /* belegt */ }
+  for (const [taste, art] of Object.entries(MEDIENTASTEN)) {
+    try { if (!globalShortcut.isRegistered(taste)) globalShortcut.register(taste, () => senden('taste', art)); } catch (e) { /* belegt */ }
   }
 }
+function medientastenFrei() {
+  for (const taste of Object.keys(MEDIENTASTEN)) { try { globalShortcut.unregister(taste); } catch (e) { /* egal */ } }
+}
+
+/* ---------- Windows: Medienfeld (System Media Transport Controls) und Taskleisten-Vorschau ---------- */
+// Das Medienfeld (Lautstärketasten, Schnelleinstellungen, Sperrbildschirm) bedient engine/amberwave-medien.exe; die Web-App
+// meldet über „medien“, was läuft. Ist das Medienfeld da, laufen auch die Medientasten darüber (Amberwave hält sie dann nicht
+// mehr fest, wenn es gar nicht spielt); fällt es aus, gelten wieder die globalen Tastenkürzel.
+let medien = null, medienBereit = false, medienStarts = [];
+let medienStand = { titel: '', kuenstler: '', album: '', cover: '', zustand: 'aus', pos: 0, dauer: 0, zurueck: false, weiter: false, rahmen: null };
+let metaKennung = '', coverNr = 0, coverUrl = '', coverDatei = '', knoepfeKennung = null, clipKennung = null;
+
+function medienStarten() {
+  if (process.platform !== 'win32' || beenden) return;
+  const exe = path.join(__dirname, 'engine', 'amberwave-medien.exe');
+  if (!fs.existsSync(exe)) return;
+  medienStarts = medienStarts.filter((z) => Date.now() - z < 10 * 60000);
+  if (medienStarts.length >= 3) return;
+  medienStarts.push(Date.now());
+  // Name und Symbol im Medienfeld kommen von der Startmenü-Verknüpfung (gleiche App-Kennung) – portabel gibt es keine
+  const lnk = path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Amberwave.lnk');
+  let p;
+  try { p = spawn(exe, fs.existsSync(lnk) ? ['de.amberwave.client'] : [], { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }); } catch (e) { return; }
+  medien = p;
+  let rest = '';
+  p.stdout.setEncoding('utf8');
+  p.stdout.on('data', (d) => {
+    rest += d;
+    let i;
+    while ((i = rest.indexOf('\n')) >= 0) {
+      const z = rest.slice(0, i).trim();
+      rest = rest.slice(i + 1);
+      if (z) medienMeldung(z);
+    }
+  });
+  p.on('error', () => {});
+  p.stdin.on('error', () => {});
+  p.on('exit', (code) => {
+    if (medien !== p) return;
+    medien = null;
+    if (medienBereit) { medienBereit = false; medientasten(); }
+    if (!beenden && code !== 2) setTimeout(medienStarten, 3000);   // 2: Windows bietet das Medienfeld nicht an – nicht erneut
+  });
+}
+
+function medienMeldung(z) {
+  const [art, a] = z.split('\t');
+  if (art === 'bereit') {
+    medienBereit = true;
+    medientastenFrei();
+    log.schreiben('INFO', 'Windows-Medienfeld bereit');
+    metaKennung = '';
+    medienAnMedienfeld(medienStand, null);
+  } else if (art === 'fehler') log.schreiben('WARN', `Windows-Medienfeld nicht verfügbar: ${z.slice(7)}`);
+  else if (art === 'taste') {
+    // Wiedergabe/Pause einzeln: nur umschalten, wenn es passt (die Web-App kennt nur „umschalten“)
+    if (a === 'play') { if (medienStand.zustand !== 'spielt') senden('taste', 'playpause'); }
+    else if (a === 'pause') { if (medienStand.zustand === 'spielt') senden('taste', 'playpause'); }
+    else if (['stop', 'next', 'prev'].includes(a)) senden('taste', a);
+  } else if (art === 'springen' && /^\d+$/.test(a || '')) senden('taste', `springen:${a}`);
+}
+
+function medienSchreiben(zeile) {
+  if (medien && medienBereit && medien.stdin.writable) medien.stdin.write(zeile + '\n');
+}
+
+/** Cover für das Medienfeld: mit der Anmeldung der Web-App vom eigenen Server holen und als Datei ablegen */
+function coverHolen(url) {
+  return new Promise((ok) => {
+    if (!url || !erlaubt(url)) { ok(''); return; }
+    let fertig = false;
+    const ende = (w) => { if (!fertig) { fertig = true; ok(w); } };
+    try {
+      const r = net.request({ url, session: session.defaultSession, useSessionCookies: true });
+      const teile = [];
+      let groesse = 0;
+      r.on('response', (antwort) => {
+        if (antwort.statusCode !== 200 || !/^image\//.test(String(antwort.headers['content-type'] || ''))) { ende(''); return; }
+        antwort.on('data', (d) => { groesse += d.length; if (groesse > 8 * 1024 * 1024) { ende(''); try { r.abort(); } catch (e) { /* egal */ } } else teile.push(d); });
+        antwort.on('end', () => {
+          if (fertig) return;
+          const datei = path.join(app.getPath('userData'), `medien-cover-${coverNr % 2}.bild`);
+          fs.writeFile(datei, Buffer.concat(teile), (e) => ende(e ? '' : datei));
+        });
+        antwort.on('error', () => ende(''));
+      });
+      r.on('error', () => ende(''));
+      setTimeout(() => { if (!fertig) { ende(''); try { r.abort(); } catch (e) { /* egal */ } } }, 15000);
+      r.end();
+    } catch (e) { ende(''); }
+  });
+}
+
+async function medienMeta(s) {
+  const kennung = [s.titel, s.kuenstler, s.album, s.cover].join('\u0001');
+  if (kennung === metaKennung) return;
+  metaKennung = kennung;
+  const nr = ++coverNr;
+  let datei = '';
+  if (s.cover && s.cover === coverUrl && coverDatei && fs.existsSync(coverDatei)) datei = coverDatei;
+  else if (s.cover) { datei = await coverHolen(s.cover); if (datei) { coverUrl = s.cover; coverDatei = datei; } }
+  if (nr !== coverNr) return;   // inzwischen ein anderer Titel
+  medienSchreiben(['meta', s.titel, s.kuenstler, s.album, datei].join('\t'));
+}
+
+function medienAnMedienfeld(s, alt) {
+  if (!medienBereit) return;
+  if (s.zustand === 'aus') { if (!alt || alt.zustand !== 'aus') { metaKennung = ''; medienSchreiben('zustand\taus'); } return; }
+  medienMeta(s);
+  if (!alt || alt.zustand !== s.zustand) medienSchreiben(`zustand\t${s.zustand}`);
+  if (!alt || alt.zurueck !== s.zurueck || alt.weiter !== s.weiter) medienSchreiben(`knoepfe\t${s.zurueck ? 1 : 0}\t${s.weiter ? 1 : 0}`);
+  if (s.dauer > 0) medienSchreiben(`zeit\t${Math.round(s.pos)}\t${Math.round(s.dauer)}`);
+}
+
+/** Aero-Peek-Vorschau: Knöpfe ⏮ ⏯ ⏭ unter dem Vorschaubild, das Bild selbst nur Cover und Titel */
+function vorschauAktualisieren() {
+  if (process.platform !== 'win32' || !fenster || fenster.isDestroyed()) return;
+  const s = medienStand;
+  const k = s.zustand === 'aus' ? '' : [s.zustand === 'spielt', s.zurueck, s.weiter].join();
+  if (k !== knoepfeKennung) {
+    const bild = (n) => nativeImage.createFromPath(path.join(__dirname, 'bilder', `thumb-${n}.png`));
+    try {
+      const ok = fenster.setThumbarButtons(!k ? [] : [
+        { tooltip: t('Vorheriger Titel'), icon: bild('zurueck'), flags: s.zurueck ? [] : ['disabled'], click: () => senden('taste', 'prev') },
+        s.zustand === 'spielt'
+          ? { tooltip: t('Pause'), icon: bild('pause'), click: () => senden('taste', 'playpause') }
+          : { tooltip: t('Abspielen'), icon: bild('play'), click: () => senden('taste', 'playpause') },
+        { tooltip: t('Nächster Titel'), icon: bild('weiter'), flags: s.weiter ? [] : ['disabled'], click: () => senden('taste', 'next') },
+      ]);
+      if (ok !== false) knoepfeKennung = k;
+    } catch (e) { /* Taskleiste noch nicht bereit – beim nächsten Mal */ }
+  }
+  // Vorschaubild auf Cover und Titel der Player-Leiste zuschneiden (ohne Titel: das ganze Fenster)
+  let clip = { x: 0, y: 0, width: 0, height: 0 };
+  if (k && Array.isArray(s.rahmen)) {
+    const z = fenster.webContents.getZoomFactor() || 1;
+    const [b, h] = fenster.getContentSize();
+    const x = Math.max(0, Math.floor((s.rahmen[0] - 8) * z)), y = Math.max(0, Math.floor((s.rahmen[1] - 8) * z));
+    const w = Math.min(b - x, Math.ceil((s.rahmen[2] + 16) * z)), hh = Math.min(h - y, Math.ceil((s.rahmen[3] + 16) * z));
+    if (w > 40 && hh > 20) clip = { x, y, width: w, height: hh };
+  }
+  const ck = JSON.stringify(clip) + (k ? `${s.titel}\u0001${s.kuenstler}` : '');
+  if (ck !== clipKennung) {
+    clipKennung = ck;
+    try {
+      fenster.setThumbnailClip(clip);
+      fenster.setThumbnailToolTip(k && s.titel ? `${s.titel} – ${s.kuenstler}` : '');
+    } catch (e) { /* egal */ }
+  }
+}
+
+ipcMain.on('medien', (e, w) => {
+  if (!erlaubt(e.senderFrame?.url || '') || !w || typeof w !== 'object') return;
+  const txt = (v, n = 300) => String(v ?? '').replace(/[\t\r\n\u0000-\u001f]+/g, ' ').trim().slice(0, n);
+  const zahl = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.min(v, 1e9) : 0);
+  const neu = {
+    titel: txt(w.titel), kuenstler: txt(w.kuenstler), album: txt(w.album),
+    cover: /^https?:\/\//i.test(String(w.cover || '')) ? String(w.cover).slice(0, 2000) : '',
+    zustand: ['spielt', 'pause', 'stopp', 'aus'].includes(w.zustand) ? w.zustand : 'aus',
+    pos: zahl(w.pos), dauer: zahl(w.dauer), zurueck: !!w.zurueck, weiter: !!w.weiter,
+    rahmen: Array.isArray(w.rahmen) && w.rahmen.length === 4 && w.rahmen.every((x) => typeof x === 'number' && Number.isFinite(x)) ? w.rahmen.map((x) => Math.max(-1e4, Math.min(x, 1e5))) : null,
+  };
+  if (!neu.titel) neu.zustand = 'aus';
+  const alt = medienStand;
+  medienStand = neu;
+  medienAnMedienfeld(neu, alt);
+  vorschauAktualisieren();
+});
 
 
 /* ---------- Start ---------- */
@@ -1029,6 +1202,7 @@ app.whenReady().then(async () => {
   session.defaultSession.setPermissionCheckHandler((wc, recht, herkunft) => RECHTE.has(recht) && erlaubt(herkunft || wc?.getURL() || ''));
   engineStarten();
   medientasten();
+  medienStarten();
   try {
     tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'bilder', 'tray.png')));
     tray.on('click', () => { fensterSicherstellen(); fenster.show(); fenster.focus(); });
@@ -1064,6 +1238,7 @@ app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => {
   beenden = true;
   globalShortcut.unregisterAll();
+  try { medien?.stdin.end(); } catch (e) { /* egal */ }   // das Medienfeld räumt sich beim Ende von stdin selbst ab
   engineSenden({ c: 'beenden' });
   const e = engine;
   // Unter Windows überleben Kindprozesse den Client – endet er vor dem Zeitgeber, liefe die Engine weiter und hielte den

@@ -170,6 +170,40 @@ export class Player extends EventTarget {
     if (nativ) this.nativVerbinden();
   }
 
+  /**
+   * Windows-Client: was gerade läuft an Windows melden – Medienfeld (Lautstärketasten, Schnelleinstellungen, Sperrbildschirm)
+   * und Taskleisten-Vorschau (Knöpfe, Bild nur Cover und Titel der Player-Leiste). Position höchstens einmal je Sekunde.
+   */
+  nativMedien() {
+    let zuletzt = 0, geplant = null;
+    const melden = (sofort) => {
+      const jetzt = Date.now();
+      if (!sofort && jetzt - zuletzt < 1000) {
+        if (!geplant) geplant = setTimeout(() => { geplant = null; melden(true); }, 1000 - (jetzt - zuletzt));
+        return;
+      }
+      clearTimeout(geplant); geplant = null;
+      zuletzt = jetzt;
+      const tr = this.track;
+      const r = document.querySelector('.player .player-titel')?.getBoundingClientRect();
+      let cover = '';
+      try { if (tr?.album?.cover) cover = new URL(tr.album.cover.replace(/g=\d+/, 'g=600'), location.href).href; } catch (e) { /* ohne */ }
+      try {
+        nativ.medien({
+          titel: tr?.titel || '', kuenstler: tr ? kuenstlerText(tr.kuenstler) : '', album: tr?.album?.titel || '', cover,
+          zustand: !tr ? 'aus' : this.spielt ? 'spielt' : 'pause',
+          pos: Math.round((this.zeit || 0) * 1000), dauer: Math.round((this.dauer || 0) * 1000),
+          zurueck: !!tr, weiter: !!(tr && this.naechsterNach(tr)),
+          rahmen: r && r.width > 0 && r.height > 0 ? [r.left, r.top, r.width, r.height] : null,
+        });
+      } catch (e) { /* älterer Client */ }
+    };
+    for (const e of ['track', 'zustand', 'liste']) this.addEventListener(e, () => melden(true));
+    this.addEventListener('zeit', () => melden(false));
+    window.addEventListener('resize', () => melden(false));
+    setTimeout(() => melden(true), 500);
+  }
+
   /** Windows-Client: nächsten Titel vormerken (lückenlos), Medientasten, Meldungen der Engine */
   nativVerbinden() {
     let geplant = false;
@@ -191,7 +225,9 @@ export class Player extends EventTarget {
       else if (t === 'next') p.weiter();
       else if (t === 'prev') p.zurueck();
       else if (t === 'stop') { if (this.fern?.aktiv) p.umschalten(); else this.pausieren(); }
+      else if (typeof t === 'string' && /^springen:\d+$/.test(t)) p.springen(Number(t.slice(9)) / 1000);   // Zeitleiste im Windows-Medienfeld
     });
+    if (nativ.medien) this.nativMedien();
     this.audio.addEventListener('nativfehler', (e) => { toast(e.detail || t('Ausgabegerät-Fehler'), 'fehler'); this.melden('zustand'); });
     this.audio.addEventListener('nativformat', () => this.melden('zustand'));
     this.nativAusgabe = { geraet: '', exklusiv: false };

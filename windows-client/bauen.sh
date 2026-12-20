@@ -40,6 +40,12 @@ rc_bauen "$HIER/vsthost/vsthost.rc" "$HIER/build/vsthost_res.o"
   "$VST3_SDK/public.sdk/source/vst/vstinitiids.cpp" "$VST3_SDK/public.sdk/source/common/commoniids.cpp" \
   -Wl,--subsystem,windows -lole32 -luuid -luser32 -lgdi32 2>&1 | grep -E "warning|error" || true
 
+echo "Medien (Windows-Medienfeld) …"
+rc_bauen "$HIER/medien/medien.rc" "$HIER/build/medien_res.o"
+rm -f "$HIER/build/amberwave-medien.exe"
+"$LLVM_MINGW/bin/x86_64-w64-mingw32-clang++" -O2 -std=c++17 -static -Wall -municode -o "$HIER/build/amberwave-medien.exe" "$HIER/medien/medien.cpp" "$HIER/build/medien_res.o" \
+  -lole32 -luuid -lshlwapi -lshell32 -lpropsys -luser32 2>&1 | grep -E "warning|error" || true
+[ -f "$HIER/build/amberwave-medien.exe" ] || { echo "FEHLER: amberwave-medien.exe wurde nicht gebaut" >&2; exit 1; }
 echo "Electron $VERSION …"
 ZIEL="$AUS/Amberwave Windows Client"
 rm -rf "$ZIEL" && mkdir -p "$ZIEL"
@@ -61,7 +67,7 @@ done) > "$HIER/build/laufzeit.txt"
 mkdir -p "$ZIEL/resources/app/engine"
 cp "$HIER/client/"{main.js,preload.js,suche.js,log.js,vst.js,i18n.js,i18n_en.json,einrichtung.html,package.json} "$ZIEL/resources/app/"
 cp -r "$HIER/client/bilder" "$ZIEL/resources/app/"
-cp "$HIER/build/amberwave-engine.exe" "$HIER/build/amberwave-vsthost.exe" "$ZIEL/resources/app/engine/"
+cp "$HIER/build/amberwave-engine.exe" "$HIER/build/amberwave-vsthost.exe" "$HIER/build/amberwave-medien.exe" "$ZIEL/resources/app/engine/"
 cat "$HIER/../COPYRIGHT" - "$HIER/../LICENSE" > "$ZIEL/LIZENZ-Amberwave.txt" <<< ""
 cp "$HIER/../THIRD_PARTY_NOTICES.md" "$ZIEL/DRITTANBIETER.md"
 cat > "$ZIEL/LIESMICH.txt" <<TXT

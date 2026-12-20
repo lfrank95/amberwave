@@ -16,6 +16,8 @@ if (info && info.erlaubt) {
     senden: (befehl) => ipcRenderer.send('engine-senden', befehl),
     auf: (f) => { hoerer.add(f); return () => hoerer.delete(f); },
     aufTaste: (f) => { tasten.add(f); return () => tasten.delete(f); },
+    // Was gerade läuft – für das Windows-Medienfeld und die Taskleisten-Vorschau
+    medien: (info) => ipcRenderer.send('medien', info),
     geraete: () => ipcRenderer.invoke('geraete'),
     ausgabeLesen: () => ipcRenderer.invoke('ausgabe-lesen'),
     ausgabeSetzen: (w) => ipcRenderer.send('ausgabe-setzen', w),

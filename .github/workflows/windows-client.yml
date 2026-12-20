@@ -95,6 +95,47 @@ jobs:
           if ($dateien.Count -lt 5) { Write-Host "::error title=Windows client::nur $($dateien.Count) Programmdateien gefunden"; exit 1 }
           if ($fehlt) { Write-Host "::error title=Windows client::unvollständige Dateiangaben: $($fehlt -join ', ')"; exit 1 }
           Write-Host "::notice title=Windows client::$($dateien.Count) Programmdateien vollständig beschriftet"
+      - name: Windows-Medienfeld (amberwave-medien.exe)
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          # Startet es, meldet es sich (bereit oder fehler – auf Windows Server kann das Medienfeld fehlen), nimmt es Titel,
+          # Cover, Zustand und Zeit an, ohne abzustürzen, und beendet es sich, wenn stdin endet?
+          $exe = Get-ChildItem "$env:RUNNER_TEMP\ordner" -Recurse -Filter 'amberwave-medien.exe' | Select-Object -First 1
+          if (-not $exe) { Write-Host "::error title=Medienfeld::amberwave-medien.exe fehlt im Paket"; exit 1 }
+          $cover = Join-Path $env:RUNNER_TEMP 'cover.png'
+          Copy-Item (Get-ChildItem "$env:RUNNER_TEMP\ordner" -Recurse -Filter 'icon-256.png' | Select-Object -First 1).FullName $cover
+          $si = New-Object System.Diagnostics.ProcessStartInfo $exe.FullName
+          $si.RedirectStandardInput = $true; $si.RedirectStandardOutput = $true; $si.UseShellExecute = $false
+          $si.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+          $p = [System.Diagnostics.Process]::Start($si)
+          $lesen = $p.StandardOutput.ReadLineAsync()
+          if (-not $lesen.Wait(15000)) { Write-Host "::error title=Medienfeld::keine Meldung nach 15 s"; $p.Kill(); exit 1 }
+          $erste = $lesen.Result
+          Write-Host "Meldung: $erste"
+          if ($erste -like 'fehler*') {
+            $p.WaitForExit(5000) | Out-Null
+            Write-Host "::warning title=Medienfeld::auf diesem Windows nicht verfügbar ($erste) – Client nutzt dann die globalen Medientasten"
+            exit 0
+          }
+          if ($erste -ne 'bereit') { Write-Host "::error title=Medienfeld::unerwartete Meldung: $erste"; $p.Kill(); exit 1 }
+          $w = New-Object System.IO.StreamWriter($p.StandardInput.BaseStream, (New-Object System.Text.UTF8Encoding $false))
+          $w.NewLine = "`n"
+          $w.WriteLine("meta`tÜbung in Moll`tAmberwave Testchor`tTest-Album`t$cover")
+          $w.WriteLine("zustand`tspielt")
+          $w.WriteLine("knoepfe`t1`t0")
+          $w.WriteLine("zeit`t12000`t185000")
+          $w.WriteLine("zustand`tpause")
+          $w.WriteLine("meta`tOhne Cover`tNiemand`t`t")
+          $w.WriteLine("zustand`taus")
+          $w.WriteLine("zustand`tspielt")
+          $w.Flush()
+          Start-Sleep -Seconds 3
+          if ($p.HasExited) { Write-Host "::error title=Medienfeld::abgestürzt (Code $($p.ExitCode))"; exit 1 }
+          $w.Close()
+          if (-not $p.WaitForExit(10000)) { Write-Host "::error title=Medienfeld::beendet sich nach Ende von stdin nicht"; $p.Kill(); exit 1 }
+          if ($p.ExitCode -ne 0) { Write-Host "::error title=Medienfeld::Code $($p.ExitCode)"; exit 1 }
+          Write-Host "::notice title=Medienfeld::bereit, Titel/Cover/Zustand/Zeit angenommen, sauber beendet"
       - name: Stilles Update (/aktualisieren)
         shell: pwsh
         timeout-minutes: 6
