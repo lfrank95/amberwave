@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1-beta.34 – Devices stay the same, cover for Windows
+- **A new login no longer adds a new device.** The Android app and the Windows client now identify themselves to the server with a fixed id of their own. Logging in again on the same device – after the login expired, after lost cookies or under a different server address (home network ↔ on the road) – keeps the same device in the list instead of adding a new one. Existing devices take over the id the first time they sign in again. Browsers keep using their device cookie as before.
+- **Android app:** when the app found the server under a new address in the home network, it carried the login over as cookies that ended with the app – the next start needed a new login, and the server saw a new device. They now keep their lifetime.
+- **The Android app is no longer listed as “Chrome on Android”** but with its model, e.g. *Pixel 8 · Android app* – in the device list, under *Play on* and in the admin activity view. The Windows client now also shows its computer name again for pre-release versions.
+- **Cover in the taskbar preview and on the lock screen (Windows):** the cover is now fetched by the interface itself (with its login, from any server address) and handed to the client as JPEG; until now the client fetched it on its own, which could fail without notice. If handing it over to Windows fails, the client log says so.
+
 ## 0.9.1-beta.33 – Cover in the taskbar preview and on the lock screen
 - **Taskbar preview shows the cover:** hovering Amberwave in the taskbar now shows the album cover as the preview image (instead of a cut-out of the window), with the track title above it and previous, play/pause and next below. Hovering the preview still shows the whole window. Clicking it brings Amberwave to the front, the close button on the preview closes it. Should Windows refuse this, the client falls back to the previous preview.
 - **Cover on the lock screen:** the cover is now handed to Windows in a form other system parts (lock screen) can read as well, not only the media flyout.
