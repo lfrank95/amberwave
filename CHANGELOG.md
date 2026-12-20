@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.1-beta.29 – Smoother transitions
+- **Page changes glide instead of jumping.** The current page stays and steps back slightly until the next one has its content – a loading spinner only appears if that takes noticeably long. The new page then slides in: forward from below, back from above. Inside the settings and the metadata editor the sidebar and tabs stay put and only the content moves.
+- **Album and track lists arrive in a short wave** instead of all at once, also when the list loads a moment after the page.
+- **Covers fade in** once loaded – over the album's colour – instead of popping up line by line; on hover they zoom in gently.
+- **Buttons, tabs and pills** change colour smoothly and give a little when pressed; switches spring.
+- **Expandable sections** (*Advanced* in the settings, examples, details) open and close with a height animation everywhere.
+- **Player:** a new track's title and artist slide in; cover and title are no longer redrawn on every play/pause (the cover used to flicker).
+- **Metadata editor:** switching tabs or editions slides the content in; a track's details unfold; the bulk bar and the save bar glide in and out.
+- With *Reduce motion* switched on in the system, all of this becomes short fades.
+- **Windows server package builds again** (the build had failed since beta.26 because `unzip` is missing on GitHub's Windows runners).
+
 ## 0.9.1-beta.28 – Metadata editor, flat settings
 - **New metadata editor for albums.** Editing an album is now one page with five tabs instead of a dozen dialogs: **Album** (applies to all editions: title, album artists, type, first release, extra types, genres, description, which edition the family sees), **Edition** (only the chosen edition: version name, date, country, format, barcode, labels and catalog numbers, cover, MusicBrainz link, merge/unlink/delete), **Tracks**, **Credits** and **Files**. With several editions you switch between them at the top; every tab says whether it applies to *all editions* or *this edition only*. You get there from the album menu (*Edit album …*, *Edit tracks …*, …), the track menu and *Admin › Library*.
 - **Every field shows where its value comes from** – *MusicBrainz*, *from tags*, *by hand* or *missing* – and has a **lock**: locked fields are never overwritten by a MusicBrainz match or a rescan. Changing a field by hand locks it automatically (tap the lock to undo that). A match that overwrites an unlocked hand-made value marks it as MusicBrainz again.

@@ -535,7 +535,7 @@ class App {
     this.abbruch?.abort();
     this.abbruch = new AbortController();
     const signal = this.abbruch.signal;
-    this.inhalt.innerHTML = `<div class="lade" aria-label="${t('Wird geladen')}"></div>`;
+    const wechsel = this.seitenwechsel(this.gezeichnet || vorher, pfad + url.search, neuerEintrag, behalten);
     const route = this.route(pfad);
     if (!route) {
       this.inhalt.innerHTML = `<div class="leer"><h3>${t('Seite nicht gefunden')}</h3><p><a href="/" data-link>${t('Zur Startseite')}</a></p></div>`;
@@ -552,10 +552,54 @@ class App {
       scrollSetzen(neuerEintrag ? 0 : (this.scrollPos.get(ziel) || 0));
       this.leiste?.trackMarkieren();
       offlineMarkieren(this.inhalt);
+      wechsel.fertig();
     } catch (e) {
       if (e.name === 'AbortError' || signal.aborted) return;
       this.inhalt.innerHTML = `<div class="leer"><h3>${t('Das hat nicht geklappt')}</h3><p>${h(e.message)}</p></div>`;
     }
+  }
+
+  /**
+   * Übergang beim Seitenwechsel: Die alte Seite bleibt stehen und tritt etwas zurück, bis die neue ihren ersten Inhalt
+   * schreibt; erst wenn das länger dauert, kommt ein Ladekreis. Die neue Seite gleitet dann herein (vorwärts von unten,
+   * zurück von oben). Innerhalb der Einstellungen und des Editors bleibt die Seite ruhig – dort bewegt sich nur der Inhalt.
+   */
+  seitenwechsel(von, nach, vor, behalten) {
+    const main = this.inhalt;
+    this._wechsel?.stopp();
+    const basis = (p) => String(p || '').split('?')[0].replace(/\/+$/, '');
+    const einst = (p) => /^\/einstellungen\/[a-z]/.test(basis(p));
+    const editor = (p) => (basis(p).match(/^\/verwaltung\/(?:album|kuenstler)\/(\d+)/) || [])[0];
+    const ruhig = behalten || (!!this.gezeichnet && basis(von) === basis(nach)) || (einst(von) && einst(nach)) || (!!editor(von) && editor(von) === editor(nach));
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    main.classList.remove('seite-rein', 'seite-rein-zurueck', 'frisch');
+    if (!ruhig) main.classList.add('seite-weg');
+    let erledigt = false;
+    const istLade = () => main.children.length === 1 && main.firstElementChild.classList.contains('lade');
+    const da = () => {
+      if (erledigt || istLade()) return;
+      erledigt = true;
+      beobachter.disconnect(); clearTimeout(lade);
+      main.classList.remove('seite-weg');
+      if (vor && !behalten) window.scrollTo(0, 0);
+      if (ruhig || still) return;
+      void main.offsetWidth;
+      main.classList.add(vor ? 'seite-rein' : 'seite-rein-zurueck', 'frisch');
+      clearTimeout(this._wechselEnde); clearTimeout(this._frischEnde);
+      this._wechselEnde = setTimeout(() => main.classList.remove('seite-rein', 'seite-rein-zurueck'), 1100);
+      // Kacheln und Titel, die kurz nach dem Wechsel kommen (Liste lädt nach), kommen noch gestaffelt herein
+      this._frischEnde = setTimeout(() => main.classList.remove('frisch'), 2400);
+    };
+    const beobachter = new MutationObserver(da);
+    beobachter.observe(main, { childList: true });
+    const lade = setTimeout(() => {
+      if (erledigt) return;
+      main.classList.remove('seite-weg');
+      main.innerHTML = `<div class="lade" aria-label="${t('Wird geladen')}"></div>`;
+    }, !main.children.length ? 80 : ruhig ? 450 : 220);
+    const w = { stopp: () => { erledigt = true; beobachter.disconnect(); clearTimeout(lade); main.classList.remove('seite-weg'); }, fertig: () => da() };
+    this._wechsel = w;
+    return w;
   }
 
   /**
@@ -612,6 +656,7 @@ class App {
     const nr = this.navNr;
     const alt = this.inhalt;
     const neu = alt.cloneNode(false);
+    neu.classList.remove('seite-rein', 'seite-rein-zurueck', 'seite-weg', 'frisch');
     const titel = document.title;
     try {
       await route.fn({ app: this, ziel: neu, param: route.param, query: url.searchParams, signal: ctrl.signal, wiederherstellen: true, leise: true });

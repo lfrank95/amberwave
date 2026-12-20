@@ -435,3 +435,21 @@ export function coverHtml(url, titel, klasse = '') {
     ? `<img src="${h(url)}" alt="" loading="lazy" decoding="async" class="${klasse}">`
     : `<span class="platzhalter">${h(titel || '')}</span>`;
 }
+
+// ---------- Bewegung: Bilder weich einblenden, Aufklappen gleitet ----------
+// Bilder in der Seite starten unsichtbar (CSS: img:not(.da)) und blenden ein, sobald sie geladen sind – auch Bilder aus dem
+// Zwischenspeicher und solche, die abseits gezeichnet und dann eingesetzt wurden (leises Neuzeichnen).
+const bildDa = (img) => { if (img.tagName === 'IMG') img.classList.add('da'); };
+document.addEventListener('load', (e) => bildDa(e.target), true);
+document.addEventListener('error', (e) => bildDa(e.target), true);
+function neuEingesetzt(knoten) {
+  if (knoten.nodeType !== 1) return;
+  const bilder = knoten.tagName === 'IMG' ? [knoten] : knoten.getElementsByTagName('img');
+  for (const img of bilder) if (img.complete && !img.classList.contains('da')) bildDa(img);
+  if (knoten.tagName === 'DETAILS' || knoten.getElementsByTagName('details').length) detailsAnimieren(knoten.tagName === 'DETAILS' ? knoten.parentNode || knoten : knoten);
+}
+if (typeof MutationObserver !== 'undefined' && document.body) {
+  new MutationObserver((liste) => { for (const m of liste) for (const k of m.addedNodes) neuEingesetzt(k); }).observe(document.body, { childList: true, subtree: true });
+}
+// Sicherheitsnetz: ein Bild, dessen Ereignis verloren ging, bleibt nicht unsichtbar
+setInterval(() => { for (const img of document.querySelectorAll('img:not(.da)')) if (img.complete) bildDa(img); }, 2000);

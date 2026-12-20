@@ -374,6 +374,7 @@ function tabTitel() {
     tr.forEach((x, i) => { if (x.disc === d) z += titelZeile(x, i); });
   });
   const alle = tr.length && S.sel.size === tr.length;
+  if (!S.sel.size) S.sammelDa = false;
   return `${S.sel.size ? sammelLeiste() : ''}
   <div class="me-tabwerk">
     ${featN ? `<button class="me-warn" data-feat-alle>${icon('warnung', 13)} ${tn(featN, '1 × „feat.“ im Titel – herauslösen', '{n} × „feat.“ im Titel – herauslösen')}</button>` : ''}
@@ -413,7 +414,7 @@ function titelDetail(x, i, pp, orig) {
   const auf = S.e.mitwirkende.tracks.find((y) => y.id === x.id)?.aufnahme_id;
   const mitw = S.d.e.mitw.filter((g) => !g.ganz && auf && g.auf.includes(auf)).map((g) => `${g.name} (${g.instr || g.rolle})`);
   const lt = orig?.liedtext;
-  return `<div class="me-detail" data-detail="${i}">
+  return `<div class="me-detail${S.aufNeu === i ? ' neu' : ''}" data-detail="${i}">
     <div class="me-feld" data-feld="${pp}.kuenstler">${feldKopf(pp + '.kuenstler', t('Künstler dieses Titels'))}
       <label class="me-check"><input type="checkbox" data-wie="${i}" ${x.kuenstler ? '' : 'checked'}> ${t('Wie das Album ({name})', { name: h(albumK || '–') })}</label>
       ${x.kuenstler ? credEditor(pp + '.kuenstler') : ''}</div>
@@ -427,7 +428,8 @@ function titelDetail(x, i, pp, orig) {
 }
 function sammelLeiste() {
   const n = S.sel.size;
-  return `<div class="me-sammel"><b>${tn(n, '1 Titel ausgewählt', '{n} Titel ausgewählt')}</b>
+  const neu = !S.sammelDa; S.sammelDa = true;
+  return `<div class="me-sammel${neu ? ' neu' : ''}"><b>${tn(n, '1 Titel ausgewählt', '{n} Titel ausgewählt')}</b>
     <button class="btn btn-klein" data-bulk="kuenstler">${icon('kuenstler', 14)} ${t('Künstler setzen …')}</button>
     <button class="btn btn-zweit btn-klein" data-bulk="wie">${t('Wie das Album')}</button>
     <button class="btn btn-zweit btn-klein" data-bulk="ex-1">${t('Explizit: ja')}</button>
@@ -599,6 +601,13 @@ function zeichnen(fokus) {
   window.scrollTo(0, y);
   if (fokus) { const el = S.ziel.querySelector(fokus); if (el) el.focus({ preventScroll: true }); }
 }
+/** Inhalt des Reiters gleitet herein (Reiter- oder Editionswechsel) */
+function reinGleiten() {
+  const box = S?.ziel.querySelector('[data-tab-inhalt]');
+  if (!box) return;
+  box.classList.remove('me-rein'); void box.offsetWidth; box.classList.add('me-rein');
+  setTimeout(() => box.classList.remove('me-rein'), 500);
+}
 /** Nur den Inhalt des Reiters neu (Kopf und Reiter bleiben) */
 function teilNeu(fokus) {
   if (!S) return;
@@ -630,7 +639,8 @@ function leisteNeu() {
   const ae = aenderungen();
   const n = ae.length;
   if (S.schreibt) { l.className = 'me-leiste'; l.innerHTML = `<div class="me-leiste-z"><span class="tx"><b>${t('Speichere …')}</b><small>${h(S.schreibt)}</small><div class="me-balken"><i class="laeuft"></i></div></span></div>`; return; }
-  if (!n) { l.remove(); document.body.classList.remove('me-ungespeichert'); return; }
+  if (!n) { if (!l.classList.contains('raus')) { l.classList.add('raus'); setTimeout(() => l.remove(), 200); } document.body.classList.remove('me-ungespeichert'); return; }
+  if (l.classList.contains('raus')) { l.remove(); return leisteNeu(); }
   document.body.classList.add('me-ungespeichert');
   const sw = S.art === 'album' ? (S.a.schreiben || {}) : {};
   const datei = S.art !== 'album' ? t('Gilt überall, wo der Künstler vorkommt.') : !sw.musik ? t('Nur in Amberwave – der Musikordner ist schreibgeschützt.') : sw.auto ? t('Wird beim Speichern auch in die Dateien geschrieben.') : t('Die Dateien aktualisierst du danach unter „Dateien“.');
@@ -825,6 +835,7 @@ async function klick(ev) {
     S.tab = d.tab; S.auf = null; S.bulk = false;
     history.replaceState(history.state, '', S.art === 'album' ? `/verwaltung/album/${S.id}${d.tab === 'album' ? '' : '/' + d.tab}${S.edId && S.a.editionen.length > 1 ? `?edition=${S.edId}` : ''}` : `/verwaltung/kuenstler/${S.id}${d.tab === 'stamm' ? '' : '/' + d.tab}`);
     zeichnen();
+    reinGleiten();
     if (S.art === 'album' && S.tab === 'dateien' && !S.dat) dateienLaden(true);
     if (S.art === 'kuenstler' && S.tab === 'auftritte' && !S.auftritte) auftritteLaden();
     return;
@@ -837,6 +848,7 @@ async function klick(ev) {
     await editionLaden(id);
     history.replaceState(history.state, '', `/verwaltung/album/${S.id}${S.tab === 'album' ? '' : '/' + S.tab}?edition=${id}`);
     zeichnen();
+    reinGleiten();
     if (S.tab === 'dateien') dateienLaden(true);
     return;
   }
@@ -878,7 +890,7 @@ async function klick(ev) {
     return;
   }
   if ('edLoeschen' in d) return editionLoeschen(S.app, { id: S.edId }, () => S.app.navigieren(S.a.editionen.length > 1 ? `/verwaltung/album/${S.id}/edition` : '/verwaltung/bibliothek'));
-  if (d.trAuf !== undefined) { const i = +d.trAuf; S.auf = S.auf === i ? null : i; return teilNeu(); }
+  if (d.trAuf !== undefined) { const i = +d.trAuf; S.auf = S.auf === i ? null : i; S.aufNeu = S.auf; teilNeu(); S.aufNeu = null; return; }
   if (d.trSel !== undefined) { const i = +d.trSel; if (tg.checked) S.sel.add(i); else S.sel.delete(i); if (!S.sel.size) S.bulk = false; return teilNeu(); }
   if ('selAlle' in d) { if (tg.checked) S.d.e.tracks.forEach((x, i) => S.sel.add(i)); else { S.sel.clear(); S.bulk = false; } return teilNeu(); }
   if (d.wie !== undefined) { const p = `e.tracks.${d.wie}.kuenstler`; aendern(p, tg.checked ? null : kopie(S.d.a.kuenstler)); return teilNeu(tg.checked ? null : `[data-cred-in="${p}"]`); }

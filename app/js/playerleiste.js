@@ -296,11 +296,20 @@ export class PlayerLeiste {
     const trk = p.track;
     const $ = (s) => this.el.querySelector(s);
     this.el.classList.toggle('leer-player', !trk);
-    $('[data-jetzt]').innerHTML = trk?.album?.cover ? `<img src="${h(trk.album.cover)}" alt="">` : '';
-    $('.player-titel .t').innerHTML = trk ? h(trk.titel) + eBadge(trk.explizit) : t('Nichts ausgewählt');
-    $('.player-titel .k').innerHTML = trk ? kuenstlerLinks(trk.kuenstler) : t('Such dir etwas aus');
-    laufschrift($('.player-titel .t'));
-    laufschrift($('.player-titel .k'));
+    // Cover und Titel nur neu setzen, wenn sich etwas geändert hat – sonst blendete das Cover bei jedem Play/Pause neu ein.
+    // Bei einem neuen Titel gleitet die Zeile weich herein, das Cover blendet über.
+    const kennung = trk ? `${trk.id}|${trk.album?.cover || ''}|${trk.titel}|${trk.explizit}|${kuenstlerText(trk.kuenstler)}` : '';
+    if (kennung !== this._angezeigt) {
+      const neuerTitel = !!this._angezeigt && !!trk && this._angezeigt.split('|')[0] !== String(trk.id);
+      this._angezeigt = kennung;
+      $('[data-jetzt]').innerHTML = trk?.album?.cover ? `<img src="${h(trk.album.cover)}" alt="">` : '';
+      $('.player-titel .t').innerHTML = trk ? h(trk.titel) + eBadge(trk.explizit) : t('Nichts ausgewählt');
+      $('.player-titel .k').innerHTML = trk ? kuenstlerLinks(trk.kuenstler) : t('Such dir etwas aus');
+      laufschrift($('.player-titel .t'));
+      laufschrift($('.player-titel .k'));
+      const zeile = $('.player-titel');
+      if (neuerTitel && zeile) { zeile.classList.remove('wechsel'); void zeile.offsetWidth; zeile.classList.add('wechsel'); clearTimeout(this._wechselT); this._wechselT = setTimeout(() => zeile.classList.remove('wechsel'), 700); }
+    }
     const spielt = p.spielt;
     const play = $('[data-play]');
     play.innerHTML = icon(spielt ? 'pause' : 'play', 22);

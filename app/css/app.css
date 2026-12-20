@@ -5394,3 +5394,121 @@ details.me-bsp{margin-top:10px;font-size:.84rem}details.me-bsp summary{cursor:po
 body.me-ungespeichert .toast-bereich{bottom:calc(var(--player-hoehe) + var(--tabs-hoehe) + var(--nerd-h) + 96px)}
 .me-feld label{margin:0}
 .me-karte .hinweis{margin:0 0 8px}
+
+/* =====================================================================
+   Bewegung (beta.29): ein gemeinsamer Satz an Kurven und Dauern für alle Übergänge.
+   Grundsatz: Neues gleitet weich herein (ausrollend), Verschwindendes geht schneller (anrollend).
+   Wer „Bewegung reduzieren“ eingestellt hat, bekommt nur kurze Überblendungen.
+   ===================================================================== */
+:root {
+    --kurve-raus: cubic-bezier(.2, .8, .2, 1);        /* kommt an und rollt aus */
+    --kurve-weich: cubic-bezier(.4, 0, .2, 1);        /* Farbe, Größe, Hover */
+    --kurve-feder: cubic-bezier(.34, 1.36, .64, 1);   /* leichtes Nachfedern (Knöpfe, Schalter) */
+    --kurve-weg: cubic-bezier(.4, 0, 1, 1);           /* geht schnell */
+    --dauer-k: .14s; --dauer-m: .24s; --dauer-l: .38s;
+}
+
+/* Seitenwechsel: die alte Seite tritt zurück, bis die neue da ist (erst nach einer kurzen Weile ein Ladekreis),
+   dann gleitet die neue herein – vorwärts von unten, zurück von oben. */
+.inhalt { transition: opacity .2s var(--kurve-weich); }
+.inhalt.seite-weg { opacity: .42; pointer-events: none; transition-duration: .16s; }
+.inhalt.seite-rein { animation: seite-rein var(--dauer-l) var(--kurve-raus) both; }
+.inhalt.seite-rein-zurueck { animation: seite-rein-zurueck var(--dauer-l) var(--kurve-raus) both; }
+@keyframes seite-rein { from { opacity: 0; transform: translateY(12px); } }
+@keyframes seite-rein-zurueck { from { opacity: 0; transform: translateY(-8px); } }
+.lade { animation: lade-rein .3s ease both; }
+@keyframes lade-rein { from { opacity: 0; transform: scale(.85); } }
+
+/* Kacheln und Titellisten kommen gestaffelt (nur beim Seitenwechsel, nur die ersten paar) */
+.inhalt.frisch .kachel, .inhalt.frisch .track { animation: kachel-rein .42s var(--kurve-raus) both; }
+.inhalt.frisch .kachel:nth-child(n+19), .inhalt.frisch .track:nth-child(n+19) { animation-delay: 396ms; }
+@keyframes kachel-rein { from { opacity: 0; transform: translateY(14px) scale(.985); } }
+.inhalt.frisch .kachel:nth-child(2), .inhalt.frisch .track:nth-child(2) { animation-delay: 22ms; }
+.inhalt.frisch .kachel:nth-child(3), .inhalt.frisch .track:nth-child(3) { animation-delay: 44ms; }
+.inhalt.frisch .kachel:nth-child(4), .inhalt.frisch .track:nth-child(4) { animation-delay: 66ms; }
+.inhalt.frisch .kachel:nth-child(5), .inhalt.frisch .track:nth-child(5) { animation-delay: 88ms; }
+.inhalt.frisch .kachel:nth-child(6), .inhalt.frisch .track:nth-child(6) { animation-delay: 110ms; }
+.inhalt.frisch .kachel:nth-child(7), .inhalt.frisch .track:nth-child(7) { animation-delay: 132ms; }
+.inhalt.frisch .kachel:nth-child(8), .inhalt.frisch .track:nth-child(8) { animation-delay: 154ms; }
+.inhalt.frisch .kachel:nth-child(9), .inhalt.frisch .track:nth-child(9) { animation-delay: 176ms; }
+.inhalt.frisch .kachel:nth-child(10), .inhalt.frisch .track:nth-child(10) { animation-delay: 198ms; }
+.inhalt.frisch .kachel:nth-child(11), .inhalt.frisch .track:nth-child(11) { animation-delay: 220ms; }
+.inhalt.frisch .kachel:nth-child(12), .inhalt.frisch .track:nth-child(12) { animation-delay: 242ms; }
+.inhalt.frisch .kachel:nth-child(13), .inhalt.frisch .track:nth-child(13) { animation-delay: 264ms; }
+.inhalt.frisch .kachel:nth-child(14), .inhalt.frisch .track:nth-child(14) { animation-delay: 286ms; }
+.inhalt.frisch .kachel:nth-child(15), .inhalt.frisch .track:nth-child(15) { animation-delay: 308ms; }
+.inhalt.frisch .kachel:nth-child(16), .inhalt.frisch .track:nth-child(16) { animation-delay: 330ms; }
+.inhalt.frisch .kachel:nth-child(17), .inhalt.frisch .track:nth-child(17) { animation-delay: 352ms; }
+.inhalt.frisch .kachel:nth-child(18), .inhalt.frisch .track:nth-child(18) { animation-delay: 374ms; }
+.inhalt.frisch .me-karten > :nth-child(-n+7) { animation: kachel-rein .4s var(--kurve-raus) both; }
+.inhalt.frisch .me-karten > :nth-child(2) { animation-delay: 40ms; }
+.inhalt.frisch .me-karten > :nth-child(3) { animation-delay: 80ms; }
+.inhalt.frisch .me-karten > :nth-child(4) { animation-delay: 120ms; }
+.inhalt.frisch .me-karten > :nth-child(5) { animation-delay: 160ms; }
+.inhalt.frisch .me-karten > :nth-child(6) { animation-delay: 200ms; }
+.inhalt.frisch .me-karten > :nth-child(7) { animation-delay: 240ms; }
+
+/* Bilder blenden weich ein, sobald sie geladen sind (statt Zeile für Zeile aufzuploppen) – darunter liegt die Albumfarbe */
+.inhalt img, [data-jetzt] img { transition: opacity .45s var(--kurve-weich), transform .6s var(--kurve-raus); }
+.inhalt img:not(.da), [data-jetzt] img:not(.da) { opacity: 0; }
+.kachel-bild img { transform: scale(1.015); }
+.kachel-bild img.da { transform: none; }
+@media (hover: hover) { .kachel:hover .kachel-bild img.da { transform: scale(1.045); } }
+.kachel-bild, .kachel-cover { transition: transform .32s var(--kurve-raus), box-shadow .32s var(--kurve-weich); }
+
+/* Knöpfe: Farbe gleitet, Drücken gibt kurz nach */
+.btn, .btn-ico, .pille, .segment button, .me-tab, .me-pille, .me-ed, .einst-reiter-k, .einst-ober, .einst-punkt, .einst-kachel, .reiter button, .me-lock, .chip, .me-chip, .kachel-play, .track, .me-tz, .me-person, .menue button, .menue a {
+    transition-property: background-color, color, border-color, box-shadow, opacity, transform, filter;
+    transition-duration: var(--dauer-m); transition-timing-function: var(--kurve-weich);
+}
+.btn:active:not(:disabled), .btn-ico:active:not(:disabled), .pille:active, .me-tab:active, .me-pille:active, .me-ed:active, .einst-reiter-k:active, .segment button:active, .kachel-play:active, .me-lock:active {
+    transform: scale(.955); transition-duration: .08s;
+}
+.kachel-play { transition: opacity .2s var(--kurve-weich), transform .28s var(--kurve-feder); }
+.einst-kachel:hover { transform: translateY(-2px); }
+.einst-kachel { transition-duration: .28s; }
+.schalter::after { transition-timing-function: var(--kurve-feder) !important; }
+
+/* Aufklappen (Erweitert, Beispiele …): Inhalt gleitet mit */
+details[open] > :not(summary) { animation: auf-rein .3s var(--kurve-raus); }
+@keyframes auf-rein { from { opacity: 0; transform: translateY(-6px); } }
+details > summary > h2 > svg:last-child, details > summary > svg:last-child { transition: transform .26s var(--kurve-raus); }
+
+/* Einstellungen: beim Wechsel innerhalb der Einstellungen bleibt die Seitenleiste stehen, nur der Inhalt gleitet */
+.einst-inhalt.wechsel > .einst-kopf, .einst-inhalt.wechsel > .einst-reiter, .einst-inhalt.wechsel > .einst-karten { animation: seite-rein .32s var(--kurve-raus) both; }
+.einst-inhalt.wechsel > .einst-karten { animation-delay: .04s; }
+.einst-treffer:not([hidden]) { animation: menue-rein .2s var(--kurve-raus); }
+.einst-leiste.raus { animation: leiste-raus .2s var(--kurve-weg) forwards; }
+
+/* Metadaten-Editor */
+.me-rein { animation: seite-rein .3s var(--kurve-raus) both; }
+.me-detail.neu { animation: auf-rein .28s var(--kurve-raus); transform-origin: top; }
+.me-sammel.neu { animation: menue-rein .24s var(--kurve-raus); }
+.me-vorschl:not([hidden]) { animation: menue-rein .16s var(--kurve-raus); transform-origin: top left; }
+.me-leiste { animation: leiste-rein .3s var(--kurve-raus); }
+.me-leiste.raus { animation: leiste-raus .2s var(--kurve-weg) forwards; }
+@keyframes leiste-rein { from { opacity: 0; transform: translate(-50%, 18px) scale(.97); } }
+@keyframes leiste-raus { to { opacity: 0; transform: translate(-50%, 12px) scale(.98); } }
+.me-was { animation: auf-rein .24s var(--kurve-raus); }
+@keyframes chip-rein { from { opacity: 0; transform: scale(.85); } }
+.me-tz.geaendert { transition: background-color .4s var(--kurve-weich); }
+.me-vorschl button .av { transition: transform .2s var(--kurve-feder); }
+.me-vorschl button.an .av { transform: scale(1.08); }
+.me-balken i, .einst-kachel-status i { transition: width .5s var(--kurve-raus); }
+
+/* Player: neuer Titel gleitet herein, das Cover blendet über */
+.player-titel.wechsel .t, .player-titel.wechsel .k { animation: titel-rein .42s var(--kurve-raus) both; }
+.player-titel.wechsel .k { animation-delay: .05s; }
+@keyframes titel-rein { from { opacity: 0; transform: translateY(8px); } }
+[data-jetzt] { transition: transform .3s var(--kurve-raus); }
+
+/* Listen-Hover: ruhiger */
+.track:hover { transition-duration: .1s; }
+
+@media (prefers-reduced-motion: reduce) {
+    .inhalt.seite-rein, .inhalt.seite-rein-zurueck, .inhalt.frisch .kachel, .inhalt.frisch .track, .inhalt.frisch .me-karten > *,
+    .einst-inhalt.wechsel > *, .me-rein, .me-detail.neu, .me-sammel.neu, .me-leiste, .player-titel.wechsel .t, .player-titel.wechsel .k, details[open] > :not(summary) { animation: blende .15s linear both !important; animation-delay: 0s !important; }
+    @keyframes blende { from { opacity: 0; } }
+    .kachel-bild img, .kachel:hover .kachel-bild img.da { transform: none !important; }
+    .btn:active, .btn-ico:active, .pille:active, .me-tab:active, .kachel-play:active { transform: none !important; }
+}

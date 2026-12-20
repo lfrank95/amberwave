@@ -272,7 +272,8 @@ function leisteZeichnen(app) {
   let l = document.querySelector('[data-einst-leiste]');
   const n = offen.size;
   document.body.classList.toggle('einst-ungespeichert', n > 0);
-  if (!n) { l?.remove(); markierungen(); return; }
+  if (!n) { if (l && !l.classList.contains('raus')) { l.classList.add('raus'); setTimeout(() => l.remove(), 200); } markierungen(); return; }
+  if (l?.classList.contains('raus')) { l.remove(); l = null; }
   if (!l) {
     l = document.createElement('div');
     l.className = 'einst-leiste';
@@ -1643,6 +1644,9 @@ export async function einstellungenAnsicht({ app, ziel, param, signal }) {
     </section>
   </div>`;
   sucheVerbinden(app, ziel, admin);
+  // Wechsel innerhalb der Einstellungen: Seitenleiste bleibt stehen, nur der Inhalt gleitet herein
+  const vorher = String(app.gezeichnet || '').split('?')[0];
+  if (/^\/einstellungen\/[a-z]/.test(vorher) && vorher !== location.pathname) ziel.querySelector('.einst-inhalt')?.classList.add('wechsel');
   const inhalt = ziel.querySelector('[data-einst-karten]');
   const mehrere = teile.length > 1;
   await Promise.all(teile.map((b) => teilZeichnen(app, inhalt.querySelector(`[data-teil="${b.id}"]`), b, mehrere, sc === 'mix', signal).catch((e) => { if (e?.name !== 'AbortError') inhalt.querySelector(`[data-teil="${b.id}"]`).innerHTML = karte('', `<p class="einst-leer">${h(e.message)}</p>`); })));
