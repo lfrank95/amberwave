@@ -86,6 +86,7 @@ function pflege_zahlen(): array
         'mehrere' => (int) db_wert('SELECT COUNT(*) FROM (SELECT album_id FROM editionen GROUP BY album_id HAVING COUNT(*) > 1) x'),
         'ohne_cover' => $ohneCover,
         'verlustbehaftet' => (int) db_wert('SELECT COUNT(*) FROM alben a WHERE ' . pflege_sql_verlustbehaftet()),
+        'liedtexte' => (static function () { require_once __DIR__ . '/liedtexte.php'; try { return lt_zahlen(); } catch (Throwable $e) { return null; } })(),
         'alben' => $alle,
         'anteile' => $anteile,
         'grad' => $anteile ? (int) round(array_sum($anteile) / count($anteile)) : null,

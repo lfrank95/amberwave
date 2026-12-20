@@ -688,6 +688,7 @@ class App {
       [/^\/verwaltung\/aktivitaet$/, vw('aktivitaet')],
       [/^\/verwaltung\/konten$/, vw('konten')],
       [/^\/verwaltung\/bibliothek$/, vw('bibliothek')],
+      [/^\/verwaltung\/liedtexte$/, vw('liedtexte')],
       [/^\/verwaltung\/abgleich\/(\d+)$/, vw('abgleich')],
       [/^\/verwaltung\/einstellungen$/, vw('einstellungen')],
       [/^\/verwaltung\/system$/, vw('system')],

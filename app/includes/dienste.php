@@ -86,7 +86,7 @@ function dienst_von(string $url): string
         'listenbrainz.org' => 'ListenBrainz', 'metabrainz.org' => 'MetaBrainz', 'cloudflare.com' => 'Cloudflare',
         'letsencrypt.org' => "Let's Encrypt", 'anthropic.com' => 'Claude', 'wikipedia.org' => 'Wikipedia', 'wikidata.org' => 'Wikidata',
         'upf.edu' => 'Music Technology Group', 'essentia.upf.edu' => 'Music Technology Group', 'github.com' => 'GitHub', 'githubusercontent.com' => 'GitHub',
-        'huggingface.co' => 'Hugging Face', 'voxengo.com' => 'Voxengo',
+        'huggingface.co' => 'Hugging Face', 'voxengo.com' => 'Voxengo', 'lrclib.net' => 'LRCLIB',
     ];
     foreach ($bekannt as $endung => $name) {
         if ($host === $endung || str_ends_with($host, '.' . $endung)) {

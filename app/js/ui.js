@@ -182,6 +182,8 @@ const pfade = {
   ordner: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   stern: '<path d="M12 2l3 7h7l-5.5 4 2 7L12 16l-6.5 4 2-7L2 9h7z"/>',
   mbwuerfel: '<path d="M4 7l8-4 8 4v10l-8 4-8-4z"/><path d="M12 11v10M4 7l8 4 8-4"/>',
+  liedtext: '<path d="M4 6h16M4 10.5h11M4 15h16M4 19.5h8"/>',
+  mittippen: '<path d="M9 11V6a1.5 1.5 0 0 1 3 0v5"/><path d="M12 10.5V9a1.5 1.5 0 0 1 3 0v2"/><path d="M15 11a1.5 1.5 0 0 1 3 0v3.5a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.8-2.4L4.5 15a1.5 1.5 0 0 1 2.4-1.8L9 15.5"/>',
 };
 
 export function icon(name, groesse = 20, extra = '') {

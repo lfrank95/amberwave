@@ -10,6 +10,8 @@ on:
       - 'app/includes/scanner.php'
       - 'app/migrations/**'
       - 'tests/editionen_test.php'
+      - 'app/includes/liedtexte.php'
+      - 'tests/liedtexte_test.php'
       - '.github/workflows/editionen.yml'
   workflow_dispatch:
 
@@ -63,3 +65,9 @@ jobs:
         run: php scripts/migrate.php > /dev/null
       - name: Merge editions and rescan
         run: php tests/editionen_test.php
+      - name: Lyrics (.lrc, tags, LRCLIB stand-in)
+        env:
+          AW_LRCLIB_URL: http://127.0.0.1:8778/api
+        run: |
+          python3 tests/lrclib_attrappe.py 8778 & sleep 1
+          php tests/liedtexte_test.php

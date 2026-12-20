@@ -894,6 +894,58 @@ $routen = [
         return ['ok' => true];
     }],
 
+    // Liedtexte: lesen alle Angemeldeten (holt beim ersten Mal), bearbeiten nur Admins
+    ['GET', '/liedtext/{id}', function ($p) {
+        api_user();
+        require_once __DIR__ . '/../includes/liedtexte.php';
+        return api_liedtext((int) $p['id']);
+    }],
+    ['GET', '/admin/liedtext/{id}', function ($p) {
+        api_user(true);
+        require_once __DIR__ . '/../includes/liedtexte.php';
+        return lt_admin_rohtext((int) $p['id']);
+    }],
+    ['PUT', '/admin/liedtext/{id}', function ($p) {
+        api_user(true);
+        require_once __DIR__ . '/../includes/liedtexte.php';
+        return api_admin_liedtext_speichern((int) $p['id']);
+    }],
+    ['POST', '/admin/liedtext/{id}/einstellen', function ($p) {
+        api_user(true);
+        require_once __DIR__ . '/../includes/liedtexte.php';
+        return api_admin_liedtext_einstellen((int) $p['id']);
+    }],
+    ['POST', '/admin/liedtext/{id}/falsch', function ($p) {
+        api_user(true);
+        require_once __DIR__ . '/../includes/liedtexte.php';
+        return api_admin_liedtext_falsch((int) $p['id']);
+    }],
+    ['POST', '/admin/liedtext/{id}/zurueck', function ($p) {
+        api_user(true);
+        require_once __DIR__ . '/../includes/liedtexte.php';
+        return api_admin_liedtext_zurueck((int) $p['id']);
+    }],
+    ['GET', '/admin/liedtext/{id}/treffer', function ($p) {
+        api_user(true);
+        require_once __DIR__ . '/../includes/liedtexte.php';
+        return api_admin_liedtext_treffer((int) $p['id']);
+    }],
+    ['POST', '/admin/liedtext/{id}/nehmen', function ($p) {
+        api_user(true);
+        require_once __DIR__ . '/../includes/liedtexte.php';
+        return api_admin_liedtext_nehmen((int) $p['id']);
+    }],
+    ['GET', '/admin/liedtexte', function () {
+        api_user(true);
+        require_once __DIR__ . '/../includes/liedtexte.php';
+        return api_admin_liedtexte();
+    }],
+    ['POST', '/admin/liedtexte/holen', function () {
+        api_user(true);
+        require_once __DIR__ . '/../includes/liedtexte.php';
+        return api_admin_liedtexte_holen();
+    }],
+
     // Verwaltung (nur Admin)
     ['POST', '/admin/eingang/gesichtet', function () {
         api_user(true);

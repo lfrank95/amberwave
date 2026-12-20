@@ -83,6 +83,11 @@ const SERVER = {
       { k: 'auto_vorschau', name: t('Aufräum-Vorschau berechnen'), hinweis: t('Nur Vorschau – umbenannt wird erst nach deiner Freigabe.'), typ: 'schalter', an: nicht0 },
       { k: 'klang_aktiv', name: t('Klanganalyse im Hintergrund'), hinweis: t('Für Klangradio und als Signal im Radio.'), typ: 'schalter', an: nicht0 },
     ] },
+    { karte: t('Liedtexte'), hinweis: t('Zuerst aus den Dateien (.lrc neben dem Titel, Text in den Tags), sonst von LRCLIB – frei und offen, gesucht mit Künstler, Titel, Album und Dauer. Prüfen und bearbeiten unter Verwaltung › Übersicht › Liedtexte.'), felder: [
+      { k: 'liedtext_lrclib', name: t('Bei LRCLIB suchen'), hinweis: t('Beim Abspielen und im Hintergrund. Aus: nur Texte aus den Dateien.'), typ: 'schalter', an: an1 },
+      { k: 'liedtext_auto', name: t('Fehlende im Hintergrund holen'), hinweis: t('Höchstens eine Anfrage pro Sekunde, Neues zuerst. Nicht gefundene: nach einem Tag noch einmal, dann alle 30 Tage.'), typ: 'schalter', an: an1 },
+      { k: 'liedtext_dateien', name: t('Als .lrc neben die Datei schreiben'), hinweis: t('Damit andere Player sie auch finden. Nur geprüfte Texte, nur mit Schreibrecht im Musikordner; eine vorhandene .lrc bleibt unangetastet, eine selbst geschriebene verschwindet mit dem Text.'), typ: 'schalter', an: (w) => w === 'lrc', werte: ['lrc', 'aus'] },
+    ] },
     { karte: t('Namen in den Dateien'), felder: [
       { k: 'kuenstler_standardnamen', name: t('Standardnamen statt stilisierter Schreibweisen'), hinweis: t('Beim Aufräumen in Tags und Ordnern, z. B. „JAŸ-Z“ → „JAY-Z“. Nachteil: auch gewollte wie „P!nk“ werden vereinheitlicht. In Amberwave bleibt die Schreibweise wie bei MusicBrainz.'), typ: 'schalter', an: an1 },
     ] },

@@ -64,6 +64,19 @@ try {
     echo date('c') . ' Mails: ' . log_sauber($e->getMessage()) . "\n";
 }
 
+// Liedtexte: alle 10 Minuten nachsehen, ob Titel ohne Text dran sind (aus den Dateien, dann LRCLIB) – eigener Prozess
+try {
+    if (einstellung('liedtext_auto') === '1' && time() - (int) einstellung('zeitplan_liedtext_lauf') >= 600) {
+        einstellung_setzen('zeitplan_liedtext_lauf', (string) time());
+        require_once __DIR__ . '/../includes/liedtexte.php';
+        if (lt_kandidaten(1)) {
+            lt_job_starten();
+        }
+    }
+} catch (Throwable $e) {
+    echo date('c') . ' Liedtexte: ' . log_sauber($e->getMessage()) . "\n";
+}
+
 // 2. Einmal täglich (ab 9 Uhr): Erinnerung an bald ablaufende Konten
 try {
     $heute = date('Y-m-d');

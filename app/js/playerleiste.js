@@ -195,6 +195,7 @@ export class PlayerLeiste {
     if (e.defaultPrevented) return; // schon von einem offenen Menü (z. B. AmberGlow) behandelt
     if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || '') && document.activeElement.type !== 'range') return;
     if (document.querySelector('dialog[open]')) return;
+    if ((e.key === ' ' || e.key === 'Escape') && Object.values(this.lt || {}).some((x) => x.tippen)) return;   // Zeiten mittippen: Leertaste gehört dem Liedtext
     if (e.key === ' ' && !e.target.closest('button, a')) { e.preventDefault(); this.player.umschalten(); }
     else if (e.key === 'Escape' && this.nerd?.offen) this.nerd.schliessen();
     else if (e.key === 'Escape' && this.jetzt) { if (this.blatt) this.blattSchliessen(); else this.jetztSchliessen(); }
@@ -202,6 +203,7 @@ export class PlayerLeiste {
     else if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); this.player.zurueck(); }
     else if ((e.key === 'u' || e.key === 'U') && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); this.player.raumklangUmschalten().then(() => this.aktualisieren()); }
     else if (['a', 'A', 'n', 'N'].includes(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); this.nerd.umschalten(); }
+    else if ((e.key === 't' || e.key === 'T') && this.jetzt && !e.altKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); this.textGrossSetzen(!this.textGross); }
     else if (e.key === 'Escape' && this.nerd.offen) this.nerd.schliessen();
   }
 
@@ -555,6 +557,7 @@ export class PlayerLeiste {
 
             <div class="pk-buehne"><div class="pk-3d" data-pk-3d></div></div>
           </div>
+          <div class="lt-gross-box" data-lt-gross></div>
           <div class="jetzt-titel">
             <div class="jetzt-titel-text"><span class="fern-marke" data-fern-marke hidden></span><div class="pk-rolle" data-pk-rolle></div><h1 data-titel></h1><div class="k" data-kuenstler></div><div class="pk-chips" data-pk-chips></div><div class="pk-tipp" data-pk-tipp>${icon('play', 11)} <span data-pk-tipp-text>${t('doppelt tippen zum Abspielen')}</span></div></div>
           </div>
@@ -578,6 +581,7 @@ export class PlayerLeiste {
             ${knopf(`data-stopp title="${t('Stopp')}"`, 'stopp', t('Stopp (an den Anfang)'), 19)}
             <span class="klang-gruppe nur-pc">
               <button type="button" class="klang-w" data-lh data-lang data-menue-anker>${icon('messnadel', 21)}<span data-lh-text>${t('Lautheit')}</span></button>
+              <button type="button" class="klang-w" data-text-jetzt aria-pressed="false" title="${t('Liedtext groß (T)')}">${icon('liedtext', 20)}<span>${t('Text')}</span></button>
               <button type="button" class="klang-w" data-nerd>${icon('nerd', 19)}<span>${t('Analyse')}</span></button>
             </span>
           </div>
@@ -596,11 +600,13 @@ export class PlayerLeiste {
         <div class="jetzt-spalten-kopf">
           <div class="jetzt-reiter" role="tablist">
             <button type="button" role="tab" data-rechts="naechstes" aria-selected="true">${t('Als Nächstes')}</button>
+            <button type="button" role="tab" data-rechts="text" aria-selected="false">${t('Text')}</button>
             <button type="button" role="tab" data-rechts="klang" aria-selected="false">${t('Klang')}</button>
           </div>
           <button type="button" class="pille" data-mischen>${icon('zufall', 14)} ${t('Mischen')}</button></div>
         <div class="warteschlange-liste" data-ws></div>
         <div class="kf-box" data-klang-karten hidden></div>
+        <div class="lt-spalte-box" data-lt-spalte hidden></div>
       </aside>
       <div class="jetzt-fuss">
         <button type="button" class="jetzt-signal" data-signal></button>
@@ -621,6 +627,7 @@ export class PlayerLeiste {
           <div class="jetzt-blatt-reiter" role="tablist">
             <button type="button" role="tab" data-reiter="naechstes">${t('Als Nächstes')}</button>
             <button type="button" role="tab" data-reiter="mitwirkende">${t('Mitwirkende')}</button>
+            <button type="button" role="tab" data-reiter="text">${t('Text')}</button>
             <button type="button" role="tab" data-reiter="klang" class="nur-symbol" aria-label="${t('Klang')}" title="${t('Klang')}">${icon('regler', 19)}</button>
             <button type="button" role="tab" data-reiter="technik" class="nur-symbol" aria-label="${t('Technik')}" title="${t('Technik')}">${icon('nerd', 19)}</button>
           </div>
@@ -667,6 +674,10 @@ export class PlayerLeiste {
     $('[data-lh]').addEventListener('click', (e) => this.lautheitMenue(e.currentTarget));
     $('[data-rk-jetzt]').addEventListener('click', (e) => { raumklangMenueSchliessen(); this.rack.flyout(e.currentTarget, 'space'); });
     $('[data-nerd]').addEventListener('click', () => this.nerd.umschalten());
+    $('[data-text-jetzt]').addEventListener('click', () => this.textGrossSetzen(!this.textGross));
+    this.lt = {};
+    this.textGross = false;
+    try { if (localStorage.getItem('aw_lt_gross') === '1') this.textGrossSetzen(true, false); } catch { /* egal */ }
     $('[data-stumm-jetzt]').addEventListener('click', () => { this.player.audio.muted = !this.player.audio.muted; this.lautstaerke(); });
     const vol = $('[data-vol-jetzt]');
     vol.addEventListener('input', () => { this.player.audio.muted = false; this.player.lautstaerkeSetzen(vol.value / 100); this.lautstaerke(); });
@@ -781,6 +792,7 @@ export class PlayerLeiste {
     const j = this.jetzt;
     this.kiste?.zerstoeren();
     this.kiste = null;
+    for (const k of Object.keys(this.lt || {})) this.ltWeg(k);
     this.tischAuto = false;
     j.style.pointerEvents = 'none';
     // PC: zurück in die Leiste verwandeln; Handy: nach unten herausgleiten lassen; danach entfernen
@@ -819,6 +831,7 @@ export class PlayerLeiste {
   blattFuellen() {
     const j = this.jetzt;
     if (!j || !this.blatt) return;
+    if (this.blatt !== 'text') this.ltWeg('blatt');
     const trk = this.player.track;
     const box = j.querySelector('[data-blatt-inhalt]');
     j.querySelector('[data-blatt-cover]').innerHTML = trk?.album?.cover ? `<img src="${h(trk.album.cover)}" alt="">` : '';
@@ -832,6 +845,9 @@ export class PlayerLeiste {
       box.querySelector('.ws-zeile.aktiv')?.scrollIntoView({ block: 'start' });
     } else if (this.blatt === 'mitwirkende') {
       box.innerHTML = this.creditsHtml(true);
+    } else if (this.blatt === 'text') {
+      if (!box.querySelector('.lt-blatt-box')) { this.ltWeg('blatt'); box.innerHTML = '<div class="lt-blatt-box"></div>'; }
+      this.ltAnzeigen('blatt', box.firstChild, false);
     } else if (this.blatt === 'klang') {
       // kompakte Liste: je Gerät Name, Stufe, Schalter – Tippen öffnet das Effektrack beim Gerät
       if (!box.querySelector('.kl-box')) box.innerHTML = '<div class="kf-box kl-box"></div>';
@@ -882,6 +898,41 @@ export class PlayerLeiste {
       <div class="tk-werte">${werte.map(([a, b, c]) => `<div><small>${a}</small><b>${h(b)}</b><span>${h(c || ' ')}</span></div>`).join('')}</div>`;
   }
 
+  /** Liedtext groß in der Mitte von „Läuft gerade“ (statt Plattenkiste); gemerkt auf diesem Gerät */
+  textGrossSetzen(an, merken = true) {
+    const j = this.jetzt;
+    if (!j) return;
+    this.textGross = an;
+    j.classList.toggle('mit-text', an);
+    const k = j.querySelector('[data-text-jetzt]');
+    k.classList.toggle('an', an);
+    k.setAttribute('aria-pressed', String(an));
+    if (merken) { try { localStorage.setItem('aw_lt_gross', an ? '1' : '0'); } catch { /* egal */ } }
+    if (an) this.ltAnzeigen('gross', j.querySelector('[data-lt-gross]'), true);
+    else this.ltWeg('gross');
+    if (!an) this.kiste?.zustand();
+  }
+
+  /** Liedtext-Anzeige in einem Bereich anlegen (einmal) und den laufenden Titel laden */
+  async ltAnzeigen(wo, box, gross) {
+    if (!box) return;
+    const { LiedtextAnsicht } = await import('./liedtext.js');
+    if (!this.jetzt) return;
+    if (!this.lt[wo] || this.lt[wo].box !== box) {
+      this.ltWeg(wo);
+      this.lt[wo] = new LiedtextAnsicht(box, { player: this.player, app: this.app, gross });
+    }
+    this.lt[wo].laden(this.player.track);
+  }
+
+  ltWeg(wo) {
+    const a = this.lt?.[wo];
+    if (!a) return;
+    a.zerstoeren();
+    a.box.innerHTML = '';
+    delete this.lt[wo];
+  }
+
   /** Rechte Spalte in „Läuft gerade“: Als Nächstes oder Klang (die drei Amber-Karten) */
   rechtsReiter(welcher) {
     const j = this.jetzt;
@@ -890,6 +941,9 @@ export class PlayerLeiste {
     j.querySelectorAll('[data-rechts]').forEach((x) => { const an = x.dataset.rechts === welcher; x.classList.toggle('an', an); x.setAttribute('aria-selected', String(an)); });
     j.querySelector('[data-ws]').hidden = welcher !== 'naechstes';
     j.querySelector('[data-mischen]').hidden = welcher !== 'naechstes';
+    j.querySelector('[data-lt-spalte]').hidden = welcher !== 'text';
+    if (welcher === 'text') this.ltAnzeigen('spalte', j.querySelector('[data-lt-spalte]'), false);
+    else this.ltWeg('spalte');
     const box = j.querySelector('[data-klang-karten]');
     box.hidden = welcher !== 'klang';
     if (welcher === 'klang') this.kartenNeu = klangKartenEinrichten(box, this.player, (art, anker) => this.klangMenue(art, anker));
@@ -937,6 +991,7 @@ export class PlayerLeiste {
     const trk = p.track;
     if (!j || !trk) return;
     const $ = (sel) => j.querySelector(sel);
+    for (const a of Object.values(this.lt || {})) a.laden(trk);   // nur bei einem anderen Titel wird neu geladen
     if (this.kiste && this.kisteSpielt !== p.spielt) { this.kisteSpielt = p.spielt; this.kiste.zustand(); }
     j.querySelectorAll('.klang-w').forEach((k) => { const trk = k.querySelector('span')?.textContent; if (trk && k.title !== trk) k.title = trk; });
     // gleiche Symbole, Größen und Beschriftungen wie in der Player-Leiste

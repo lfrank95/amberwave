@@ -377,5 +377,15 @@
  "MusicBrainz antwortet mit einem Fehler (Status {status}). Bitte später erneut versuchen.": "MusicBrainz returned an error (status {status}). Please try again later.",
  "MusicBrainz ist gerade für eine Suche von Hand reserviert.": "MusicBrainz is reserved for a manual search right now.",
  "MusicBrainz ist gerade überlastet und hat die Anfrage abgewiesen (Status {status}). Bitte gleich erneut versuchen.": "MusicBrainz is overloaded right now and turned the request away (status {status}). Please try again in a moment.",
- "MusicBrainz ist überlastet – Amberwave pausiert die Anfragen noch {s} s. Danach bitte erneut versuchen.": "MusicBrainz is overloaded – Amberwave is pausing its requests for another {s} s. Please try again after that."
+ "MusicBrainz ist überlastet – Amberwave pausiert die Anfragen noch {s} s. Danach bitte erneut versuchen.": "MusicBrainz is overloaded – Amberwave is pausing its requests for another {s} s. Please try again after that.",
+ "Der Text ist leer. Zum Entfernen „Text stimmt nicht …“ nehmen.": "The lyrics are empty. To remove them, use “Lyrics are wrong …”.",
+ "Der Text ist zu lang.": "The lyrics are too long.",
+ "Dieser Eintrag hat keinen Text.": "This entry has no lyrics.",
+ "Es gibt keine vorige Fassung.": "There is no previous version.",
+ "Kein Liedtext gespeichert.": "No lyrics stored.",
+ "LRCLIB ist gerade überlastet (Status {s}).": "LRCLIB is overloaded right now (status {s}).",
+ "LRCLIB ist gerade überlastet – Amberwave fragt in {s} s wieder.": "LRCLIB is overloaded right now – Amberwave asks again in {s} s.",
+ "LRCLIB ist nicht erreichbar: {f}": "LRCLIB can't be reached: {f}",
+ "Unerwartete Antwort von LRCLIB (Status {s}).": "Unexpected answer from LRCLIB (status {s}).",
+ "Ungültige Auswahl.": "Invalid selection."
 }

@@ -574,6 +574,8 @@ function aktivitaetKarte(w) {
 }
 
 export const verwaltungsAnsichten = {
+  /** Liedtexte: prüfen, fehlende suchen, bearbeiten (liegt in liedtext.js) */
+  liedtexte: (ctx) => import('./liedtext.js').then((m) => m.liedtextVerwaltung(ctx, tabs)),
   /** Downloads als eigene Seite (Hauptmenü, wenn unter Einstellungen → Downloads eingeschaltet) */
   async downloads({ app, ziel, signal }) {
     if (!app.ich.admin?.usenet) {
@@ -674,6 +676,10 @@ export const verwaltungsAnsichten = {
       ['bild', p.ohne_cover, t('Ohne Cover'), t('angezeigte Edition ohne Bild'), t('Ansehen'), bib('ohne_cover')],
       ['stern', p.verlustbehaftet, t('Nur verlustbehaftet'), t('Alben ohne FLAC/ALAC – Upgrade-Kandidaten'), t('Ansehen'), bib('verlustbehaftet')],
     ];
+    // Liedtexte: zu prüfende zuerst, sonst die fehlenden (erledigt, wenn keine fehlen)
+    const lt = p.liedtexte;
+    if (lt) KACHELN.push(lt.pruefen ? ['liedtext', lt.pruefen, t('Liedtexte prüfen'), t('vielleicht falsch geladen'), t('Prüfen'), '/verwaltung/liedtexte?filter=pruefen']
+      : ['liedtext', lt.fehlt, t('Ohne Liedtext'), lt.anteil === null ? '' : t('{p} % haben einen', { p: zahl(lt.anteil) }), t('Ansehen'), '/verwaltung/liedtexte?filter=fehlt']);
     const offen = KACHELN.filter((k) => k[1] > 0);
     const erledigt = KACHELN.filter((k) => !k[1]);
     const kachel = ([ico, n, titel, unter, los, href, hervor]) => `<a class="vwu-k${hervor ? ' akzent' : ''}" href="${href}" data-link>

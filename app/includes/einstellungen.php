@@ -57,6 +57,11 @@ const EINSTELLUNGEN = [
     'musik_schreiben'       => ['env' => 'MUSIK_SCHREIBEN',       'standard' => '0',         'geheim' => false],
     // Hinweis „neue Version verfügbar“ (fragt die Releases auf GitHub ab, installiert nichts)
     'update_hinweis'        => ['env' => 'UPDATE_HINWEIS',        'standard' => '1',         'geheim' => false],
+    // Liedtexte: LRCLIB fragen, im Hintergrund holen, als .lrc neben die Datei schreiben ('aus'|'lrc', nur mit Schreibrecht)
+    'liedtext_lrclib'       => ['env' => 'LIEDTEXT_LRCLIB',       'standard' => '1',         'geheim' => false],
+    'liedtext_auto'         => ['env' => 'LIEDTEXT_AUTO',         'standard' => '1',         'geheim' => false],
+    'liedtext_dateien'      => ['env' => 'LIEDTEXT_DATEIEN',      'standard' => 'aus',       'geheim' => false],
+    'zeitplan_liedtext_lauf'=> ['env' => '',                      'standard' => '0',         'geheim' => false],
     'scan_auto_stunden'     => ['env' => 'SCAN_AUTO_STUNDEN',     'standard' => '0',         'geheim' => false],
     'kuenstler_standardnamen'=> ['env' => 'KUENSTLER_STANDARDNAMEN','standard' => '0',        'geheim' => false],
     // Automatik nach dem Einlesen und nachts (Reihenfolge: Erkennung → Metadaten → Aufräum-Vorschau)
