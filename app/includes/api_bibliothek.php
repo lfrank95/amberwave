@@ -1073,6 +1073,28 @@ function api_start(array $user): array
         WHERE w.user_id = :u AND w.gezaehlt = 1 AND w.gestartet_am > (NOW() - INTERVAL 90 DAY) AND e.anzahl_dateien > 0
         GROUP BY a.id, a.titel, a.credit_id, a.typ, a.zusatz_typen, a.erstjahr, a.hinzugefuegt_am, e.id, e.jahr, e.cover_datei, e.beste_qualitaet, e.anzahl_tracks, e.anzahl_dateien, e.laenge_ms, a.editionen_einzeln, e.titel, e.kommentar, e.land, e.explizit
         ORDER BY n DESC LIMIT 12', ['u' => $uid]);
+    $gruppe = 'a.id, a.titel, a.credit_id, a.typ, a.zusatz_typen, a.erstjahr, a.hinzugefuegt_am, e.id, e.jahr, e.cover_datei, e.beste_qualitaet, e.anzahl_tracks, e.anzahl_dateien, e.laenge_ms, a.editionen_einzeln, e.titel, e.kommentar, e.land, e.explizit';
+    $vonWiedergaben = 'FROM wiedergaben w JOIN tracks t ON t.id = w.track_id JOIN datentraeger m ON m.id = t.datentraeger_id
+        JOIN editionen e ON e.id = m.edition_id JOIN alben a ON a.id = e.album_id';
+    // Wiederentdecken: Alben, die an mindestens zwei Tagen gehört wurden, aber seit einem halben Jahr nicht mehr – täglich
+    // eine andere Auswahl aus den 48 meistgehörten davon (innerhalb eines Tages gleich, auch beim stillen Auffrischen)
+    $lange = db_alle('SELECT ' . ALBUM_SPALTEN . ", COUNT(DISTINCT DATE(w.gestartet_am)) AS tage, MAX(w.gestartet_am) AS zuletzt {$vonWiedergaben}
+        WHERE w.user_id = :u AND w.gezaehlt = 1 AND e.anzahl_dateien > 0
+        GROUP BY {$gruppe} HAVING tage >= 2 AND zuletzt < NOW() - INTERVAL 180 DAY ORDER BY tage DESC LIMIT 48", ['u' => $uid]);
+    mt_srand(crc32(date('Y-m-d') . '-' . $uid));
+    shuffle($lange);
+    mt_srand();
+    $lange = array_slice($lange, 0, 12);
+    // Vor einem Jahr um diese Zeit (± 10 Tage) gehört
+    $vorJahr = db_alle('SELECT ' . ALBUM_SPALTEN . ", COUNT(*) AS n {$vonWiedergaben}
+        WHERE w.user_id = :u AND w.gezaehlt = 1 AND e.anzahl_dateien > 0
+          AND w.gestartet_am BETWEEN NOW() - INTERVAL 1 YEAR - INTERVAL 10 DAY AND NOW() - INTERVAL 1 YEAR + INTERVAL 10 DAY
+        GROUP BY {$gruppe} ORDER BY n DESC LIMIT 12", ['u' => $uid]);
+    // Jahresrückblick: im Dezember das laufende, im Januar das vergangene Jahr – wenn es genug zu zeigen gibt
+    $monat = (int) date('n');
+    $rbJahr = $monat === 12 ? (int) date('Y') : ($monat === 1 ? (int) date('Y') - 1 : 0);
+    $rueckblick = $rbJahr && (int) db_wert('SELECT COUNT(*) FROM wiedergaben WHERE user_id = :u AND gezaehlt = 1 AND gestartet_am >= :a AND gestartet_am < :b',
+        ['u' => $uid, 'a' => $rbJahr . '-01-01', 'b' => ($rbJahr + 1) . '-01-01']) >= 50 ? $rbJahr : null;
     // ?entdecken=1,2,3: dieselben Alben wie zuvor (stilles Auffrischen der Seite soll „Entdecken“ nicht neu würfeln)
     $behalten = array_slice(array_values(array_filter(array_map('intval', explode(',', (string) ($_GET['entdecken'] ?? ''))), static fn($i) => $i > 0)), 0, 12);
     if ($behalten) {
@@ -1088,6 +1110,9 @@ function api_start(array $user): array
         'weiterhoeren' => $w_items,
         'neu' => album_items($neu, $uid),
         'oft' => album_items($oft, $uid),
+        'lange_nicht' => album_items($lange, $uid),
+        'vor_einem_jahr' => album_items($vorJahr, $uid),
+        'rueckblick' => $rueckblick,
         'entdecken' => album_items($zufall, $uid),
         // Knöpfe für Themenradios (Jahrzehnte, Genres) – nur mit genug Songs
         'radio_themen' => function_exists('radio_themen') ? radio_themen(true) : ['jahrzehnte' => [], 'genres' => []],

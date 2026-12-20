@@ -170,7 +170,13 @@ export class NativAudio extends EventTarget {
     this._feuern('volumechange');
   }
   get muted() { return this._stumm; }
-  set muted(m) { this._stumm = !!m; this._lautstaerkeSenden(); this._feuern('volumechange'); }
+  set muted(m) {
+    // wie beim <audio>-Element nur bei einer echten Änderung melden (sonst setzt die Meldung z. B. den Regler mitten im Ziehen zurück)
+    if (!!m === this._stumm) return;
+    this._stumm = !!m;
+    this._lautstaerkeSenden();
+    this._feuern('volumechange');
+  }
   _lautstaerkeSenden() { this._senden({ c: 'lautstaerke', wert: this._stumm ? 0 : this._vol }); }
 
   /**

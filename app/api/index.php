@@ -24,6 +24,7 @@ require_once __DIR__ . '/../includes/radio.php';
 require_once __DIR__ . '/../includes/genres.php';
 require_once __DIR__ . '/../includes/presets.php';
 require_once __DIR__ . '/../includes/fernsteuerung.php';
+require_once __DIR__ . '/../includes/rueckblick.php';
 
 $pfad = (string) ($_GET['pfad'] ?? '');
 unset($_GET['pfad']);
@@ -666,6 +667,8 @@ $routen = [
     ['POST', '/fern/befehl', fn() => fern_befehl(api_user())],
     ['POST', '/fern/zustand', fn() => fern_zustand_melden(api_user())],
     ['POST', '/fern/weg', fn() => fern_weg(api_user())],
+    ['GET', '/fern/weiterhoeren', fn() => fern_weiterhoeren(api_user())],
+    ['POST', '/fern/uebernehmen', fn() => fern_uebernehmen(api_user())],
     // Geräte im Heimnetz (DLNA): Stream für das Gerät (ohne Anmeldung, signierter Schlüssel) und Verwaltung (Admins)
     ['GET', '/heim/s/{token}', function ($p) {
         hn_stream_senden((string) $p['token']);
@@ -772,6 +775,7 @@ $routen = [
     }],
     ['POST', '/wiedergabe', fn() => api_wiedergabe(api_user())],
     ['GET', '/verlauf', fn() => api_verlauf(api_user())],
+    ['GET', '/rueckblick', fn() => api_rueckblick(api_user())],
     ['GET', '/warteschlange', fn() => api_warteschlange_lesen(api_user())],
     ['PUT', '/warteschlange', fn() => api_warteschlange_schreiben(api_user())],
     ['GET', '/netz', function () {

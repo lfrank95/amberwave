@@ -23,6 +23,37 @@ const albumAufraeumen = vwLazy('albumAufraeumen'), flacUmwandeln = vwLazy('flacU
 const albumCache = new Map();
 /** Zwischenspeicher leeren (Bibliothek hat sich geändert) */
 export function albumCacheLeeren() { albumCache.clear(); }
+/**
+ * Startseite: „Weiterhören von {Gerät}“ – auf einem anderen eigenen Gerät lief zuletzt (oder läuft gerade) etwas, hier nicht.
+ * Ein Tipp holt Warteschlange und Stelle hierher (dort pausiert es). Wegklicken gilt für diesen Titel auf diesem Gerät.
+ */
+async function weiterVonGeraet(app, el, signal) {
+  if (!el || app.offline) return;
+  let r;
+  try { r = await api.get('/fern/weiterhoeren', { signal }); } catch (e) { return; }
+  const g = r?.geraet;
+  const p = app.player;
+  if (!g || !el.isConnected || p.fern?.aktiv) return;
+  // hier läuft schon etwas – oder genau dieser Titel ist hier schon geladen
+  if (p.spielt || (p.track?.id === g.track.id && Math.abs((p.zeit || 0) - g.pos) < 30)) return;
+  const schluessel = `aw_weiter_weg_${g.id}_${g.track.id}`;
+  try { if (sessionStorage.getItem(schluessel)) return; } catch (e) { /* egal */ }
+  const vor = g.alter_sek < 90 ? t('gerade eben') : g.alter_sek < 3600 ? t('vor {n} Min.', { n: Math.round(g.alter_sek / 60) }) : t('vor {n} Std.', { n: Math.round(g.alter_sek / 3600) });
+  const wo = g.spielt ? t('läuft dort gerade · {stelle}', { stelle: dauer(g.pos * 1000) }) : t('pausiert bei {stelle} · {vor}', { stelle: dauer(g.pos * 1000), vor });
+  const sym = g.art === 'windows' ? 'anlage' : g.mobil ? 'handy' : 'computer';
+  el.innerHTML = `<div class="weiter-geraet" role="group" aria-label="${t('Weiterhören von {geraet}', { geraet: h(g.name) })}">
+    <button type="button" class="wg-haupt" data-wg-los>
+      <span class="wg-cover">${coverHtml(g.track.album.cover, g.track.album.titel)}</span>
+      <span class="wg-text"><small>${icon(sym, 13)} ${t('Weiterhören von {geraet}', { geraet: h(g.name) })}</small><b>${h(g.track.titel)}</b><span>${h(g.track.kuenstler)}${g.track.album.titel ? ` · ${h(g.track.album.titel)}` : ''}</span><em>${h(wo)}</em></span>
+      <span class="wg-los">${icon('play', 18)}<span>${t('Hier weiterhören')}</span></span>
+    </button>
+    <button type="button" class="wg-weg" data-wg-weg aria-label="${t('Ausblenden')}" title="${t('Ausblenden')}">${icon('zu', 16)}</button>
+  </div>`;
+  const weg = () => { try { sessionStorage.setItem(schluessel, '1'); } catch (e) { /* egal */ } el.firstElementChild?.classList.add('raus'); setTimeout(() => { el.innerHTML = ''; }, 260); };
+  el.querySelector('[data-wg-los]').addEventListener('click', async () => { if (await p.fern?.uebernehmen(g.id)) weg(); });
+  el.querySelector('[data-wg-weg]').addEventListener('click', weg);
+}
+
 let entdeckenIds = [];   // „Entdecken“ der Startseite: beim stillen Auffrischen dieselben Alben behalten
 
 /** Album laden (kurz zwischengespeichert, damit Abspielen aus Kacheln schnell geht) */
@@ -416,17 +447,25 @@ export const ansichten = {
     }
     const weiter = r.weiterhoeren.map((a) => albumKachel({ ...a, hinweis: t('Weiterhören') }, { herz: false })).join('');
     ziel.innerHTML = seitenKopf(`${gruss}${name}`, t('{alben} Alben · {kuenstler} Künstler · {tracks} Titel', { alben: zahl(r.zahlen.alben), kuenstler: zahl(r.zahlen.kuenstler), tracks: zahl(r.zahlen.tracks) }))
+      + '<div data-weiter-geraet></div>'
       + `<button type="button" class="radio-karte" data-mein-radio>
           <span class="radio-symbol">${icon('radio', 30)}</span>
           <span class="radio-text"><b>${t('Mein Radio')}</b><small>${t('Endlos aus deinen Lieblingen und dem, was dazu passt – auch aus Ecken der Sammlung, die du noch nicht kennst. Lernt einfach mit: was du komplett hörst, oft wiederholst oder überspringst.')}</small></span>
           <span class="radio-play">${icon('play', 22)}</span>
         </button>`
       + themenRadios(r.radio_themen)
+      + (r.rueckblick ? `<a class="rb-karte" href="/rueckblick/${r.rueckblick}" data-link>
+          <span class="rb-jahr">${r.rueckblick}</span>
+          <span class="rb-text"><b>${t('Dein Jahr {jahr} in Musik', { jahr: r.rueckblick })}</b><small>${t('Stunden, Lieblingsalben, Künstler und Entdeckungen – dein Rückblick.')}</small></span>
+          <span class="rb-pfeil">${icon('rechts', 22)}</span></a>` : '')
       + abschnitt(t('Weiterhören'), weiter ? reihe(weiter) : '')
       + abschnitt(t('Neu in der Sammlung'), reihe(r.neu.map((a) => albumKachel(a)).join('')), `<a href="/alben?sort=neu" data-link>${t('Alle anzeigen')}</a>`)
       + abschnitt(t('Oft gehört'), r.oft.length ? reihe(r.oft.map((a) => albumKachel(a)).join('')) : '')
+      + abschnitt(t('Lange nicht gehört'), r.lange_nicht?.length ? reihe(r.lange_nicht.map((a) => albumKachel(a)).join('')) : '')
+      + abschnitt(t('Vor einem Jahr um diese Zeit'), r.vor_einem_jahr?.length ? reihe(r.vor_einem_jahr.map((a) => albumKachel(a)).join('')) : '')
       + abschnitt(t('Entdecken'), reihe(r.entdecken.map((a) => albumKachel(a)).join('')), `<a href="/alben?sort=zufall" data-link>${t('Mehr Zufall')}</a>`);
     ziel.querySelector('[data-mein-radio]')?.addEventListener('click', () => app.player.radioStarten(null));
+    weiterVonGeraet(app, ziel.querySelector('[data-weiter-geraet]'), signal);
     ziel.querySelector('[data-themen]')?.addEventListener('click', (e) => {
       const b = e.target.closest('[data-thema]');
       if (b) app.player.radioStarten({ art: b.dataset.thema, id: b.dataset.thema === 'familie' ? b.dataset.id : Number(b.dataset.id) });
@@ -965,6 +1004,77 @@ export const ansichten = {
     ziel.innerHTML = seitenKopf(t('Zuletzt gehört')) + (r.tracks.length ? einfacheTrackliste(r.tracks, key, { zusatz: (t) => datumZeit(t.zuletzt) }) : leer(t('Noch nichts gehört'), t('Hier erscheinen die Titel, die du zuletzt gehört hast.')));
   },
 
+  /** Jahresrückblick: /rueckblick oder /rueckblick/2026 */
+  async rueckblick({ app, ziel, signal, param }) {
+    const gewuenscht = Number(param?.[0]) || 0;
+    const r = await api.get('/rueckblick' + (gewuenscht ? `?jahr=${gewuenscht}` : ''), { signal });
+    const jahrWahl = r.jahre.length > 1 ? `<div class="rb-jahre" role="group" aria-label="${t('Jahr')}">${r.jahre.map((j) => `<a href="/rueckblick/${j}" data-link class="pille${j === r.jahr ? ' an' : ''}"${j === r.jahr ? ' aria-current="page"' : ''}>${j}</a>`).join('')}</div>` : '';
+    if (r.leer) {
+      ziel.innerHTML = seitenKopf(t('Rückblick')) + jahrWahl + leer(t('Noch nichts gehört'), t('Sobald du Musik hörst, entsteht hier dein Rückblick.'));
+      return;
+    }
+    const z = r.zahlen;
+    const stunden = z.minuten / 60;
+    const stundenText = stunden >= 10 ? zahl(Math.round(stunden)) : (Math.round(stunden * 10) / 10).toLocaleString(locale);
+    const kachel = (wert, text) => `<div class="rb-zahl"><b>${wert}</b><span>${text}</span></div>`;
+    const monatsName = (i, art = 'short') => new Date(2000, i, 1).toLocaleDateString(locale, { month: art });
+    const tagName = (i) => new Date(2024, 0, 1 + i).toLocaleDateString(locale, { weekday: 'short' });   // 1.1.2024 war ein Montag
+    const balken = (werte, beschriftung, klasse) => {
+      const max = Math.max(1, ...werte);
+      const spitze = werte.indexOf(Math.max(...werte));
+      return `<div class="rb-balken ${klasse}">${werte.map((w, i) => `<div class="rb-b${i === spitze && w ? ' spitze' : ''}" title="${h(beschriftung(i, true))}: ${h(t('{n} Std.', { n: (Math.round((w / 60) * 10) / 10).toLocaleString(locale) }))}">
+        <i style="--h:${Math.max(w ? 3 : 0, Math.round((w / max) * 100))}%"></i><span>${h(beschriftung(i, false))}</span></div>`).join('')}</div>`;
+    };
+    const a1 = r.alben[0];
+    const albumZeile = (a, i) => `<a class="rb-zeile" href="/alben/${a.id}" data-link><span class="rb-rang">${i + 1}</span>
+      <span class="rb-mini">${coverHtml(a.cover, a.titel)}</span><span class="rb-zt"><b>${h(a.titel)}</b><small>${h(kuenstlerText(a.kuenstler))}</small></span>
+      <span class="rb-n">${tn(a.wiedergaben, '1×', '{n}×')}</span></a>`;
+    const kuenstlerZeile = (k, i) => `<a class="rb-zeile" href="/kuenstler/${k.id}" data-link><span class="rb-rang">${i + 1}</span>
+      <span class="rb-mini rund">${k.bild ? `<img src="${h(k.bild)}" alt="" loading="lazy">` : `<span class="platzhalter">${h(initialen(k.name))}</span>`}</span>
+      <span class="rb-zt"><b>${h(k.name)}</b><small>${k.minuten != null ? h(t('{n} Std.', { n: (Math.round((k.minuten / 60) * 10) / 10).toLocaleString(locale) })) : ''}</small></span>
+      <span class="rb-n">${tn(k.wiedergaben, '1×', '{n}×')}</span></a>`;
+    const k1 = r.kuenstler[0];
+    const titelKey = liste(app, `rueckblick-${r.jahr}`, r.titel);
+    const spitzeMonat = r.monate.indexOf(Math.max(...r.monate));
+    const spitzeStunde = r.stunden.indexOf(Math.max(...r.stunden));
+    const tageszeit = spitzeStunde < 5 ? t('nachts') : spitzeStunde < 11 ? t('morgens') : spitzeStunde < 14 ? t('mittags') : spitzeStunde < 18 ? t('nachmittags') : spitzeStunde < 22 ? t('abends') : t('spät abends');
+    ziel.innerHTML = `<div class="rb">
+      <header class="rb-kopf"><small>${t('Rückblick')}</small><h1>${t('Dein Jahr {jahr} in Musik', { jahr: r.jahr })}</h1>${jahrWahl}</header>
+      <section class="rb-zahlen">
+        ${kachel(stundenText, tn(Math.round(stunden), 'Stunde Musik', 'Stunden Musik'))}
+        ${kachel(zahl(z.titel), tn(z.titel, 'Titel', 'verschiedene Titel'))}
+        ${kachel(zahl(z.alben), tn(z.alben, 'Album', 'Alben'))}
+        ${kachel(zahl(z.kuenstler), tn(z.kuenstler, 'Künstler', 'Künstler'))}
+        ${kachel(zahl(z.tage), tn(z.tage, 'Tag mit Musik', 'Tage mit Musik'))}
+      </section>
+      ${a1 ? `<section class="rb-block"><h2>${t('Deine Alben')}</h2><div class="rb-zwei">
+        <a class="rb-held" href="/alben/${a1.id}" data-link><span class="rb-held-cover">${coverHtml(a1.cover, a1.titel)}</span>
+          <span class="rb-held-text"><small>${t('Album des Jahres')}</small><b>${h(a1.titel)}</b><span>${h(kuenstlerText(a1.kuenstler))}</span>
+          <em>${h(t('{n}-mal gehört · {std} Std.', { n: zahl(a1.wiedergaben), std: (Math.round((a1.minuten / 60) * 10) / 10).toLocaleString(locale) }))}</em></span></a>
+        <div class="rb-liste">${r.alben.slice(1).map((a, i) => albumZeile(a, i + 1)).join('')}</div></div></section>` : ''}
+      ${k1 ? `<section class="rb-block"><h2>${t('Deine Künstler')}</h2><div class="rb-zwei">
+        <a class="rb-held rund" href="/kuenstler/${k1.id}" data-link><span class="rb-held-cover">${k1.bild ? `<img src="${h(k1.bild)}" alt="">` : `<span class="platzhalter">${h(initialen(k1.name))}</span>`}</span>
+          <span class="rb-held-text"><small>${t('Am meisten gehört')}</small><b>${h(k1.name)}</b><em>${h(t('{n}-mal gehört · {std} Std.', { n: zahl(k1.wiedergaben), std: (Math.round(((k1.minuten || 0) / 60) * 10) / 10).toLocaleString(locale) }))}</em></span></a>
+        <div class="rb-liste">${r.kuenstler.slice(1).map((k, i) => kuenstlerZeile(k, i + 1)).join('')}</div></div></section>` : ''}
+      ${r.titel.length ? `<section class="rb-block"><div class="rb-block-kopf"><h2>${t('Deine Titel')}</h2><button type="button" class="btn" data-rb-spielen>${icon('play', 16)} ${t('Abspielen')}</button></div>
+        ${einfacheTrackliste(r.titel, titelKey, { zusatz: (x) => tn(x.wiedergaben, '1×', '{n}×') })}</section>` : ''}
+      ${r.entdeckungen.length ? `<section class="rb-block"><h2>${t('Entdeckt in {jahr}', { jahr: r.jahr })}</h2><p class="hinweis">${t('Künstler, die du in diesem Jahr zum ersten Mal gehört hast.')}</p>
+        <div class="rb-entdeckt">${r.entdeckungen.map((k) => `<a href="/kuenstler/${k.id}" data-link class="rb-chip"><span class="rb-mini rund">${k.bild ? `<img src="${h(k.bild)}" alt="" loading="lazy">` : `<span class="platzhalter">${h(initialen(k.name))}</span>`}</span>
+          <span><b>${h(k.name)}</b><small>${h(t('seit {datum}', { datum: k.erst ? new Date(k.erst).toLocaleDateString(locale, { day: 'numeric', month: 'long' }) : '' }))}</small></span></a>`).join('')}</div></section>` : ''}
+      <section class="rb-block"><h2>${t('Übers Jahr')}</h2>
+        <p class="hinweis">${h(t('Am meisten im {monat}', { monat: monatsName(spitzeMonat, 'long') }))}${r.staerkster_tag ? ` · ${h(t('stärkster Tag: {datum} mit {std} Std.', { datum: new Date(r.staerkster_tag.datum + 'T12:00:00').toLocaleDateString(locale, { day: 'numeric', month: 'long' }), std: (Math.round((r.staerkster_tag.minuten / 60) * 10) / 10).toLocaleString(locale) }))}` : ''}</p>
+        ${balken(r.monate, (i, lang) => monatsName(i, lang ? 'long' : 'short'), 'rb-monate')}
+        <div class="rb-zwei rb-zeiten">
+          <div><h3>${t('Tageszeit')}</h3><p class="hinweis">${h(t('Du hörst am liebsten {zeit}', { zeit: tageszeit }))}</p>${balken(r.stunden, (i, lang) => (lang ? `${i}:00–${i + 1}:00` : i % 6 === 0 ? String(i) : ''), 'rb-stunden')}</div>
+          <div><h3>${t('Wochentag')}</h3>${balken(r.wochentage, (i) => tagName(i), 'rb-tage')}</div>
+        </div>
+      </section>
+      ${r.erster_titel ? `<section class="rb-block rb-erster"><small>${t('Dein erster Titel {jahr}', { jahr: r.jahr })}</small>
+        <a href="/alben/${r.erster_titel.album.id}" data-link><span class="rb-mini">${coverHtml(r.erster_titel.album.cover, r.erster_titel.album.titel)}</span><span class="rb-zt"><b>${h(r.erster_titel.titel)}</b><small>${h(kuenstlerText(r.erster_titel.kuenstler))}</small></span></a></section>` : ''}
+    </div>`;
+    ziel.querySelector('[data-rb-spielen]')?.addEventListener('click', () => app.player.abspielen(r.titel, 0, null));
+  },
+
   async mehr({ app, ziel }) {
     const admin = app.ich.user.rolle === 'admin';
     const warten = app.ich.admin?.wartende_konten || 0;
@@ -977,6 +1087,7 @@ export const ansichten = {
       ${zeile('/playlists', 'playlists', t('Playlists'))}
       ${zeile('/favoriten', 'herz', t('Gemerkt'), t('Alben, Künstler, Lieblingstitel'))}
       ${zeile('/verlauf', 'verlauf', t('Zuletzt gehört'))}
+      ${zeile('/rueckblick', 'graph', t('Rückblick'), t('Dein Jahr in Musik'))}
       ${zeile('/genres', 'genres', t('Genres'))}
       ${offlineAn() ? zeile('/offline', 'download', t('Auf diesem Gerät'), t('Offline gespeicherte Musik')) : ''}
       ${zeile('/einstellungen', 'einstellungen', t('Einstellungen'), admin ? t('{name} · Konto, Wiedergabe, Server', { name: app.ich.user.name }) : t('{name} · Konto, Wiedergabe', { name: app.ich.user.name }))}

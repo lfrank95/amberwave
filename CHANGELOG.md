@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1-beta.32 – Year in review, rediscover, continue from another device
+- **Fixed: the volume slider in the Windows client did nothing** – it jumped straight back to 100 %. Moving the slider first switched mute off, and in the Windows client that reported a volume change immediately, which reset the slider to the old value before the new one was read. The slider (player bar and *Now playing*) now works again; mute only reports a change when it really changes.
+- **Continue from another device:** if one of your other devices played something in the last 12 hours and nothing is playing here, the start page shows *Continue from {device}* with the track and position – one tap continues here with the queue and position from there, and the other device pauses if it is still on. The device list (*Play on*) also has a *bring here* button next to your own devices, even when they are offline.
+- **Rediscover on the start page:** *Not played in a while* – albums you listened to on at least two days but not in the last six months (a different selection every day) – and *This time last year* – what you played around this date a year ago.
+- **Year in review** (*More › Year in review*, and on the start page in December and January): hours of music, number of tracks, albums, artists and days with music, album and artist of the year with the top 10, your top tracks (playable in one go), artists discovered this year, your listening across the months, by time of day and weekday, your biggest day and your first track of the year. Previous years can be picked.
+
 ## 0.9.1-beta.31 – Windows media controls and taskbar preview
 - **Windows media controls:** the Windows client now registers with Windows as a media source. What is playing – title, artist, album, cover, position and play/pause – appears in the media flyout next to the volume overlay, in the Windows 11 quick settings and on the lock screen. Play, pause, next, previous and dragging the timeline there control Amberwave.
 - **Media keys now go through Windows:** keyboard media keys and headset buttons reach Amberwave via the media controls, so Amberwave no longer holds on to the keys when it is not playing (Spotify & Co. get them again). If Windows does not offer the media controls, the previous global shortcuts are used as before.

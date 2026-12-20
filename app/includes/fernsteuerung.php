@@ -294,6 +294,100 @@ function fern_zustand_melden(array $user): array
     return ['ok' => true];
 }
 
+/** Stelle eines gemeldeten Zustands jetzt: spielt das Gerät noch (online), läuft die Zeit seit der Meldung weiter */
+function fern_stelle_jetzt(array $st, bool $online): float
+{
+    $pos = max(0.0, (float) ($st['pos'] ?? 0));
+    if ($online && !empty($st['spielt']) && !empty($st['t'])) {
+        $pos += max(0.0, (microtime(true) * 1000 - (float) $st['t']) / 1000);
+    }
+    $dauer = (float) ($st['dauer'] ?? 0);
+    return round($dauer > 0 ? min($pos, max(0.0, $dauer - 1)) : $pos, 1);
+}
+
+/**
+ * GET /fern/weiterhoeren – Weiterhören von einem anderen eigenen Gerät: das zuletzt benutzte (letzte 12 Stunden), auf dem
+ * ein Titel lief oder pausiert ist. Für die Karte auf der Startseite.
+ */
+function fern_weiterhoeren(array $user): array
+{
+    $ich = fern_ich();
+    $off = (int) fern_konfig()['offline_sekunden'];
+    $zeilen = db_alle("SELECT g.id, COALESCE(NULLIF(g.eigener_name, ''), g.name) AS name, p.zustand, (p.zuletzt_am > NOW(3) - INTERVAL {$off} SECOND) AS online
+        FROM fern_praesenz p JOIN nutzer_geraete g ON g.id = p.geraet_id AND g.beendet_am IS NULL
+        WHERE g.user_id = :u AND g.id <> :ich AND p.zustand IS NOT NULL AND p.zuletzt_am > NOW() - INTERVAL 12 HOUR
+        ORDER BY p.zuletzt_am DESC LIMIT 10", ['u' => $user['id'], 'ich' => $ich]);
+    $jetzt = microtime(true) * 1000;
+    $best = null;
+    foreach ($zeilen as $z) {
+        $st = json_decode((string) $z['zustand'], true);
+        $tr = is_array($st) && is_array($st['track'] ?? null) ? $st['track'] : null;
+        $t = is_array($st) ? (float) ($st['t'] ?? 0) : 0;
+        if (!$tr || empty($tr['id']) || !$t || $jetzt - $t > 12 * 3600 * 1000) {
+            continue;
+        }
+        if (!$best || $t > $best[2]) {
+            $best = [$z, $st, $t];
+        }
+    }
+    if (!$best) {
+        return ['geraet' => null];
+    }
+    [$z, $st, $t] = $best;
+    $tr = $st['track'];
+    $online = (bool) $z['online'];
+    return ['geraet' => [
+        'id' => (int) $z['id'], 'name' => (string) $z['name'], 'online' => $online, 'spielt' => $online && !empty($st['spielt']),
+        'art' => (string) ($st['art'] ?? 'browser'), 'mobil' => !empty($st['mobil']),
+        'alter_sek' => (int) round(($jetzt - $t) / 1000), 'pos' => fern_stelle_jetzt($st, $online), 'dauer' => (float) ($st['dauer'] ?? 0),
+        'track' => [
+            'id' => (int) $tr['id'], 'titel' => (string) ($tr['titel'] ?? ''),
+            'kuenstler' => implode(', ', array_map(static fn($k) => is_array($k) ? (string) ($k['name'] ?? '') : (string) $k, (array) ($tr['kuenstler'] ?? []))),
+            'album' => ['titel' => (string) ($tr['album']['titel'] ?? ''), 'cover' => $tr['album']['cover'] ?? null],
+        ],
+    ]];
+}
+
+/**
+ * POST /fern/uebernehmen {von} – die Wiedergabe eines anderen eigenen Geräts hierher holen, ohne es erst zu steuern:
+ * Warteschlange (soweit gemeldet, sonst der Titel), Stelle und Herkunft. Ist es erreichbar, pausiert es dort.
+ */
+function fern_uebernehmen(array $user): array
+{
+    $ich = fern_ich();
+    $von = (int) api_wert('von', 0);
+    $off = (int) fern_konfig()['offline_sekunden'];
+    $z = $von > 0 && $von !== $ich ? db_zeile("SELECT g.id, g.user_id, COALESCE(NULLIF(g.eigener_name, ''), g.name) AS name, p.zustand, p.liste,
+            (p.zuletzt_am > NOW(3) - INTERVAL {$off} SECOND) AS online
+        FROM nutzer_geraete g JOIN fern_praesenz p ON p.geraet_id = g.id WHERE g.id = :g AND g.beendet_am IS NULL", ['g' => $von]) : null;
+    if (!$z || (int) $z['user_id'] !== (int) $user['id']) {
+        throw new ApiFehler(t('Gerät nicht gefunden.'), 404);
+    }
+    $st = json_decode((string) $z['zustand'], true);
+    $tr = is_array($st) && is_array($st['track'] ?? null) ? $st['track'] : null;
+    if (!$tr || empty($tr['id'])) {
+        throw new ApiFehler(t('Dort läuft nichts, das sich übernehmen ließe.'), 409);
+    }
+    // Warteschlange: nur, wenn sie zum gemeldeten Titel passt (sie wird nur gemeldet, solange jemand zusieht – kann älter sein)
+    $liste = [$tr];
+    $index = 0;
+    $l = json_decode((string) ($z['liste'] ?? ''), true);
+    $i = (int) ($st['index'] ?? 0) - (int) ($st['versatz'] ?? 0);
+    if (is_array($l) && isset($l[$i]['id']) && (int) $l[$i]['id'] === (int) $tr['id']) {
+        $liste = array_values($l);
+        $index = $i;
+    }
+    $online = (bool) $z['online'];
+    if ($online) {
+        db_einfuegen('INSERT INTO fern_befehle (ziel_id, von_id, von_user, befehl, daten) VALUES (:z, :v, :u, :b, :d)',
+            ['z' => $von, 'v' => $ich, 'u' => $user['id'], 'b' => 'holen', 'd' => 'null']);
+        fern_signal($von);
+    }
+    fern_da($ich, (int) $user['id']);
+    return ['ok' => true, 'name' => (string) $z['name'], 'online' => $online, 'liste' => $liste, 'index' => $index,
+        'pos' => fern_stelle_jetzt($st, $online), 'kontext' => is_array($st['kontext'] ?? null) ? $st['kontext'] : null];
+}
+
 /** POST /fern/weg – Seite wird geschlossen (sendBeacon) */
 function fern_weg(array $user): array
 {

@@ -173,7 +173,13 @@ export class PlayerLeiste {
     $('[data-stumm]').addEventListener('click', () => { this.player.audio.muted = !this.player.audio.muted; this.lautstaerke(); });
     this.reglerVerbinden($('[data-pos]'));
     const vol = $('[data-vol]');
-    vol.addEventListener('input', () => { this.player.audio.muted = false; this.player.lautstaerkeSetzen(vol.value / 100); this.lautstaerke(); });
+    vol.addEventListener('input', () => {
+      // Wert zuerst lesen: „muted = false“ meldet im Windows Client sofort eine Lautstärkeänderung, die den Regler neu setzt
+      const w = vol.value / 100;
+      this.player.audio.muted = false;
+      this.player.lautstaerkeSetzen(w);
+      this.lautstaerke();
+    });
     this.lautstaerke();
   }
 
@@ -689,7 +695,13 @@ export class PlayerLeiste {
     try { if (localStorage.getItem('aw_lt_gross') === '1') this.textGrossSetzen(true, false); } catch { /* egal */ }
     $('[data-stumm-jetzt]').addEventListener('click', () => { this.player.audio.muted = !this.player.audio.muted; this.lautstaerke(); });
     const vol = $('[data-vol-jetzt]');
-    vol.addEventListener('input', () => { this.player.audio.muted = false; this.player.lautstaerkeSetzen(vol.value / 100); this.lautstaerke(); });
+    vol.addEventListener('input', () => {
+      // Wert zuerst lesen: „muted = false“ meldet im Windows Client sofort eine Lautstärkeänderung, die den Regler neu setzt
+      const w = vol.value / 100;
+      this.player.audio.muted = false;
+      this.player.lautstaerkeSetzen(w);
+      this.lautstaerke();
+    });
     alle('[data-blatt-auf]', (e) => this.blattOeffnen(e.currentTarget.dataset.blattAuf));
     $('[data-blatt-zu]').addEventListener('click', () => this.blattSchliessen());
     alle('[data-reiter]', (e) => this.blattOeffnen(e.currentTarget.dataset.reiter));

@@ -45,7 +45,7 @@ import { offline, offlineWunsch } from './offline.js';
 import { symbolSvg, symbolVon, ausgangName, treiberVon } from './ausgaenge.js';
 
 /** Bereich einer Listen-Seite (bestimmt den aktiven Navigationspunkt) – Detailseiten liefern null */
-const MEHR_BEREICHE = ['/playlists', '/favoriten', '/verlauf', '/genres', '/profil', '/einstellungen', '/verwaltung', '/mehr', '/downloads', '/connect'];
+const MEHR_BEREICHE = ['/playlists', '/favoriten', '/verlauf', '/rueckblick', '/genres', '/profil', '/einstellungen', '/verwaltung', '/mehr', '/downloads', '/connect'];
 
 function bereichVon(pfad) {
   if (/^\/(alben|kuenstler|playlists)\/\d+$/.test(pfad)) return null;
@@ -375,6 +375,7 @@ class App {
       <div class="fly-gruppe">
         ${punkt('/favoriten', 'herz', t('Gemerkt'))}
         ${punkt('/verlauf', 'verlauf', t('Zuletzt gehört'))}
+        ${punkt('/rueckblick', 'graph', t('Rückblick'))}
         ${punkt('/genres', 'genres', t('Genres'))}
         ${offlineAn() ? punkt('/offline', 'download', t('Auf diesem Gerät')) : ''}
       </div>
@@ -730,6 +731,7 @@ class App {
       [/^\/playlists\/(\d+)$/, ansichten.playlist],
       [/^\/favoriten$/, ansichten.favoriten],
       [/^\/verlauf$/, ansichten.verlauf],
+      [/^\/rueckblick(?:\/(\d{4}))?$/, ansichten.rueckblick],
       [/^\/offline$/, ansichten.offline],
       [/^\/profil$/, ({ app }) => app.umleiten('/einstellungen/konto')],
       [/^\/einstellungen$/, einstellungenAnsicht],

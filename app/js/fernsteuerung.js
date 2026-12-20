@@ -349,6 +349,23 @@ export class Fernsteuerung extends EventTarget {
     }
   }
 
+  /**
+   * Wiedergabe eines anderen eigenen Geräts hierher holen, ohne es erst zu steuern (Karte „Weiterhören“, Knopf in der
+   * Geräteliste): Warteschlange und Stelle von dort, dort pausiert es. true = übernommen
+   */
+  async uebernehmen(von) {
+    this.listeSchliessen();
+    let r;
+    try { r = await api.post('/fern/uebernehmen', { von }); } catch (e) { toast(e.message, 'fehler'); return false; }
+    if (!Array.isArray(r.liste) || !r.liste.length) return false;
+    if (this.ziel) await this.trennen(true);
+    const kontext = r.kontext ? { ...r.kontext } : null;
+    if (kontext) delete kontext.fern;
+    this.p.abspielen(r.liste, Math.max(0, Math.min(r.index || 0, r.liste.length - 1)), kontext, r.pos || 0);
+    toast(r.online ? t('Von {name} hierher geholt – dort pausiert', { name: r.name }) : t('Weiter ab der letzten bekannten Stelle'), 'gut');
+    return true;
+  }
+
   get admin() { return this.app?.ich?.user?.rolle === 'admin'; }
 
   allesNeu() { for (const e of ['track', 'liste', 'zustand', 'zeit', 'lautstaerke']) this.feuern(e); this.ui(); }
@@ -566,6 +583,7 @@ export class Fernsteuerung extends EventTarget {
       return `<div class="fw-z${an ? ' an' : ''}${waehlbar ? '' : ' aus'}" ${waehlbar ? `data-fw-ziel="${g.ich ? '' : g.id}" role="button" tabindex="0"` : ''}>
         <span class="fw-sym">${icon(g.ich ? geraetSymbol({ ...g, zustand: { ...(z || {}), art: this.p.nativ ? 'windows' : z?.art, mobil: this.p.mobil } }) : geraetSymbol(g), 20)}${z?.spielt && g.online ? '<span class="fw-eq"><i></i><i></i><i></i></span>' : ''}</span>
         <span class="fw-tx"><b>${g.ich ? t('Dieses Gerät') : h(g.name)}</b>${info}</span><em>${marke}</em>
+        ${!g.ich && !g.heim && g.besitzer?.ich && z?.titel && !an ? `<button type="button" class="fw-hol" data-fw-hol="${g.id}" title="${t('Hierher holen – hier weiterhören')}" aria-label="${t('Hierher holen – hier weiterhören')}">${icon('holen', 16)}</button>` : ''}
         ${volAn ? `<div class="fw-vol">${icon('lautstaerke', 14)}<input type="range" class="regler" min="0" max="${g.ich ? 100 : g.max_vol || 100}" step="1" value="${Math.round(vol * 100)}" data-fw-vol="${g.ich ? '' : g.id}" ${gesperrt ? `disabled title="${h(t('bitgenau – Lautstärke dort am Verstärker'))}"` : ''} aria-label="${g.ich ? t('Lautstärke hier') : t('Lautstärke {name}', { name: h(g.name) })}" style="--wert:${Math.round(vol * 100)}%"><span>${gesperrt ? t('bitgenau') : g.heim && z?.vol_text ? h(z.vol_text) : `${Math.round(vol * 100)} %`}</span></div>` : ''}
       </div>`;
     };
@@ -588,11 +606,12 @@ export class Fernsteuerung extends EventTarget {
     el.querySelector('[data-fw-fuss]').innerHTML = `${this.ziel ? `<button type="button" class="fw-holen" data-fw-holen>${icon('holen', 16)}${t('Hierher holen – hier weiterhören')}</button>` : ''}
       <p class="fw-hinweis">${r.admin ? t('Als Admin siehst und steuerst du alle Geräte.') : t('Nur Geräte deines Kontos.')} ${t('Spielt hier gerade Musik, wandert sie aufs gewählte Gerät mit.')}</p>`;
     el.querySelectorAll('[data-fw-ziel]').forEach((z) => {
-      const los = (e) => { if (e.target.closest('.fw-vol')) return; this.wechseln(Number(z.dataset.fwZiel) || null); };
+      const los = (e) => { if (e.target.closest('.fw-vol, .fw-hol')) return; this.wechseln(Number(z.dataset.fwZiel) || null); };
       z.addEventListener('click', los);
       z.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); los(e); } });
     });
     el.querySelector('[data-fw-holen]')?.addEventListener('click', () => this.holen());
+    el.querySelectorAll('[data-fw-hol]').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); this.uebernehmen(Number(b.dataset.fwHol)); }));
     el.querySelectorAll('[data-fw-vol]').forEach((v) => {
       const id = Number(v.dataset.fwVol) || null;
       const anzeigen = () => { v.style.setProperty('--wert', `${v.value}%`); v.nextElementSibling.textContent = `${v.value} %`; };
