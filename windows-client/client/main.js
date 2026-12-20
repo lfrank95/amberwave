@@ -735,6 +735,17 @@ function versionVergleich(a, b) {
 }
 
 let neueVersion = null;   // { version, url }
+/** Kennung der eigenen Laufzeit (erste 12 Stellen des SHA-256 von laufzeit.txt im Programmordner) – passt sie zum Update-Paket
+ *  eines Releases, reicht dieses (wenige MB) statt des vollen Installers. Leer: unbekannt (Entwicklung, alte Installation) */
+let laufzeitKennungWert = null;
+function laufzeitKennung() {
+  if (laufzeitKennungWert !== null) return laufzeitKennungWert;
+  laufzeitKennungWert = '';
+  try {
+    if (app.isPackaged) laufzeitKennungWert = require('crypto').createHash('sha256').update(fs.readFileSync(path.join(path.dirname(process.execPath), 'laufzeit.txt'))).digest('hex').slice(0, 12);
+  } catch (e) { /* keine laufzeit.txt: volles Paket */ }
+  return laufzeitKennungWert;
+}
 let zuletztGesucht = 0;
 /** Bei GitHub nach einer neueren Version schauen. vonHand: auch wenn der Hinweis abgeschaltet ist; Ergebnis für die Anzeige */
 async function aufNeueVersionPruefen(vonHand = false) {
@@ -749,12 +760,19 @@ async function aufNeueVersionPruefen(vonHand = false) {
     for (const x of Array.isArray(liste) ? liste : []) {
       if (!x || x.draft || (x.prerelease && !vorab)) continue;
       const v = String(x.tag_name || '').replace(/^v/i, '');
-      // Direkt der Installer aus dem Release (sonst die Release-Seite)
-      const exe = (Array.isArray(x.assets) ? x.assets : []).find((d) => /^Amberwave-Windows-Client-.*\.exe$/i.test(String(d?.name || '')));
-      // Nur Releases mit Client-Installer zählen; die Versionsnummer streng prüfen (sie landet im Dateinamen)
-      if (!exe || !/^\d+\.\d+\.\d+(-[A-Za-z0-9.]+)?$/.test(v)) continue;
-      const pruefsumme = /^sha256:[0-9a-f]{64}$/i.test(String(exe.digest || '')) ? String(exe.digest).slice(7).toLowerCase() : '';
-      if (!best || versionVergleich(v, best.version) > 0) best = { version: v, url: exe.browser_download_url, installer: exe.browser_download_url, pruefsumme, groesse: Number(exe.size) || 0, notizen: x.html_url || RELEASES_SEITE };
+      // Die Versionsnummer streng prüfen (sie landet im Dateinamen)
+      if (!/^\d+\.\d+\.\d+(-[A-Za-z0-9.]+)?$/.test(v)) continue;
+      const anhaenge = Array.isArray(x.assets) ? x.assets : [];
+      const summe = (d) => (/^sha256:[0-9a-f]{64}$/i.test(String(d?.digest || '')) ? String(d.digest).slice(7).toLowerCase() : '');
+      // Direkt der Installer aus dem Release (sonst die Release-Seite); nur Releases mit Client-Installer zählen
+      const exe = anhaenge.find((d) => String(d?.name || '') === `Amberwave-Windows-Client-${v}.exe`)
+        || anhaenge.find((d) => /^Amberwave-Windows-Client-.*\.exe$/i.test(String(d?.name || '')));
+      if (!exe) continue;
+      // Update-Paket für genau diese Laufzeit (nur die Amberwave-Dateien) – sonst der volle Installer
+      const k = laufzeitKennung();
+      const teil = k ? anhaenge.find((d) => String(d?.name || '') === `Amberwave-Windows-Update-${v}-${k}.exe` && summe(d)) : null;
+      const paket = teil || exe;
+      if (!best || versionVergleich(v, best.version) > 0) best = { version: v, url: exe.browser_download_url, installer: paket.browser_download_url, pruefsumme: summe(paket), groesse: Number(paket.size) || 0, teil: !!teil, notizen: x.html_url || RELEASES_SEITE };
     }
     if (best && versionVergleich(best.version, VERSION) > 0 && best.version !== neueVersion?.version) {
       neueVersion = best;
@@ -794,7 +812,7 @@ async function updateSuchenVonHand() {
 let updateLaeuft = null;   // { stand: 'laedt'|'startet'|'fehler', prozent, fehler }
 function updateInfo() {
   if (!neueVersion) return null;
-  return { version: neueVersion.version, installierbar: !!neueVersion.installer, notizen: neueVersion.notizen, ...(updateLaeuft || {}) };
+  return { version: neueVersion.version, installierbar: !!neueVersion.installer, groesse: neueVersion.groesse || 0, teil: !!neueVersion.teil, notizen: neueVersion.notizen, ...(updateLaeuft || {}) };
 }
 function updateStand(w) {
   updateLaeuft = { ...(updateLaeuft || {}), ...w };
@@ -803,8 +821,8 @@ function updateStand(w) {
 async function updateInstallieren() {
   if (!neueVersion?.installer || updateLaeuft?.stand === 'laedt' || updateLaeuft?.stand === 'startet') return false;
   const v = neueVersion.version;
-  const ziel = path.join(app.getPath('temp'), `Amberwave-Windows-Client-${v}.exe`);
-  log.schreiben('INFO', `Update auf ${v}: lade ${neueVersion.installer}`);
+  const ziel = path.join(app.getPath('temp'), neueVersion.teil ? `Amberwave-Windows-Update-${v}.exe` : `Amberwave-Windows-Client-${v}.exe`);
+  log.schreiben('INFO', `Update auf ${v}: lade ${neueVersion.teil ? 'Update-Paket' : 'Installer'} ${neueVersion.installer} (${Math.round((neueVersion.groesse || 0) / 1e6)} MB)`);
   updateStand({ stand: 'laedt', prozent: 0, fehler: '' });
   try {
     const u = new URL(neueVersion.installer);

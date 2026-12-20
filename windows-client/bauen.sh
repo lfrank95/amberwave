@@ -51,7 +51,13 @@ find "$ZIEL/locales" -name '*.pak' ! -name 'de.pak' ! -name 'en-US.pak' -delete
 # ungenutzt: WebGPU-Shadercompiler, Software-Grafik (SwiftShader/Vulkan) – Amberwave zeichnet mit Canvas 2D
 rm -f "$ZIEL/dxcompiler.dll" "$ZIEL/dxil.dll" "$ZIEL/vk_swiftshader.dll" "$ZIEL/vk_swiftshader_icd.json" "$ZIEL/vulkan-1.dll"
 # Amberwave-Symbol und Versionsinfo in die exe (Explorer, Taskleiste, Task-Manager)
-python3 "$HIER/werkzeug/pe_symbol.py" "$ZIEL/Amberwave Client.exe" "$HIER/build/symbol.ico" "$VERSION" "Amberwave Windows Client" "Amberwave Client.exe"
+# Version hier nur als Zahl (0.9.1, ohne -beta.N): so bleibt die exe über Vorabversionen gleich und muss beim Update nicht mit
+python3 "$HIER/werkzeug/pe_symbol.py" "$ZIEL/Amberwave Client.exe" "$HIER/build/symbol.ico" "$VNUM" "Amberwave Windows Client" "Amberwave Client.exe"
+# Laufzeit (alles bis hier: Electron samt Programm-exe) festhalten – Pfad, Größe, SHA-256. Das Update-Paket enthält diese Dateien
+# nicht; der Assistent übernimmt sie aus der Installation, wenn deren laufzeit.txt gleich ist (sonst: volles Paket)
+(cd "$ZIEL" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r f; do
+  printf '%s\t%s\t%s\n' "$f" "$(stat -c %s "$f")" "$(sha256sum "$f" | cut -d' ' -f1)"
+done) > "$HIER/build/laufzeit.txt"
 mkdir -p "$ZIEL/resources/app/engine"
 cp "$HIER/client/"{main.js,preload.js,suche.js,log.js,vst.js,i18n.js,i18n_en.json,einrichtung.html,package.json} "$ZIEL/resources/app/"
 cp -r "$HIER/client/bilder" "$ZIEL/resources/app/"
@@ -86,6 +92,17 @@ done
   "$HIER/sfx/sfx.cpp" "$SFX_O"/*.o \
   -lgdiplus -ldwmapi -lcomctl32 -lshell32 -lole32 -luuid -ladvapi32 -lgdi32 -lpropsys 2>&1 | grep -E "warning|error" || true
 for f in "$ZIEL/Amberwave deinstallieren.exe" "$HIER/build/sfx.exe"; do [ -f "$f" ] || { echo "FEHLER: $f wurde nicht gebaut" >&2; exit 1; }; done
-rm -f "$AUS/Amberwave-Windows-Client-$VERSION.exe"
+cp "$HIER/build/laufzeit.txt" "$ZIEL/laufzeit.txt"
+rm -f "$AUS"/Amberwave-Windows-Client-*.exe "$AUS"/Amberwave-Windows-Update-*.exe
 python3 "$HIER/sfx/packen.py" "$HIER/build/sfx.exe" "$ZIEL" "$AUS/Amberwave-Windows-Client-$VERSION.exe"
-ls -la "$AUS/Amberwave-Windows-Client-$VERSION.exe"
+# Update-Paket: alles außer der Laufzeit. Im Namen die Kennung der Laufzeit (die ersten 12 Stellen des SHA-256 von laufzeit.txt) –
+# der Client nimmt es nur, wenn sie zu seiner eigenen passt. Eigener Name (nicht Amberwave-Windows-Client-…), damit ältere
+# Clients, die den ersten passenden Anhang nehmen, nie das Update-Paket erwischen.
+KENNUNG="$(sha256sum "$ZIEL/laufzeit.txt" | cut -c1-12)"
+TEIL="$HIER/build/teil" && rm -rf "$TEIL" && mkdir -p "$TEIL"
+(cd "$ZIEL" && find . -type f | sed 's|^\./||') | while IFS= read -r f; do
+  cut -f1 "$HIER/build/laufzeit.txt" | grep -qxF -- "$f" && continue
+  mkdir -p "$TEIL/$(dirname "$f")" && cp "$ZIEL/$f" "$TEIL/$f"
+done
+python3 "$HIER/sfx/packen.py" "$HIER/build/sfx.exe" "$TEIL" "$AUS/Amberwave-Windows-Update-$VERSION-$KENNUNG.exe" teil
+ls -la "$AUS"/Amberwave-Windows-*.exe

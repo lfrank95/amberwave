@@ -14,6 +14,11 @@
 // vorhandene Installation – nur die Fortschrittsseite, dann startet Amberwave in der neuen Version. Ohne vorhandene
 // Installation läuft der normale Assistent.
 //
+// Update-Paket (Anhang "AWSFXT02" statt "AWSFX002", nur mit /aktualisieren): enthält nur die Amberwave-Dateien und laufzeit.txt,
+// die Liste der Laufzeit-Dateien (Electron samt Programm-exe: Pfad, Größe, SHA-256). Passt sie Byte für Byte zur laufzeit.txt der
+// Installation, werden diese Dateien aus der Installation übernommen (fester Link, sonst Kopie) – der Rest läuft wie das volle Update
+// (neuer Ordner neben dem alten, dann tauschen). Passt sie nicht, bleibt die Installation unverändert.
+//
 // Gezeichnet wird in logischen Pixeln (Fenster 760 × 480); die Umrechnung auf die Bildschirm-DPI übernimmt die GDI+-Transformation.
 #ifndef UNICODE
 #define UNICODE
@@ -94,7 +99,7 @@ static HFONT pfad_schrift;
 static HBRUSH pfad_pinsel;
 static float k = 1.0f;   // DPI-Faktor
 static int seite = S_WILLKOMMEN, portabel = 0, aktualisieren = 0, laeuft = 0, erfolgreich = 0, akzeptiert = 0, liz_deutsch = 0;
-static int mit_startmenue = 1, mit_desktop = 1, prozent = 0, animation = 1;
+static int mit_startmenue = 1, mit_desktop = 1, prozent = 0, animation = 1, teilpaket = 0;
 static DWORD inst_beginn = 0, anim_beginn = 0;
 static wchar_t ziel[MAX_PATH * 2], fehler[512], vorhanden_version[64], aktuelle_datei[260];
 static volatile int wartet_auf_ende = 0;   // Update: wartet, bis das alte Programm seinen Ordner freigibt
@@ -307,6 +312,59 @@ static void vorhandene_lesen(wchar_t *ort, DWORD ortGroesse) {
   RegCloseKey(s);
 }
 
+/* ---------- Update-Paket: Laufzeit aus der Installation übernehmen ---------- */
+
+/** Ganze Datei lesen (höchstens 4 MB) – leer, wenn sie fehlt */
+static std::string datei_lesen(const wchar_t *ordner, const wchar_t *name) {
+  wchar_t p[MAX_PATH * 2];
+  _snwprintf(p, MAX_PATH * 2, L"%ls\\%ls", ordner, name);
+  HANDLE h = CreateFileW(p, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+  if (h == INVALID_HANDLE_VALUE) return std::string();
+  LARGE_INTEGER g; std::string d;
+  if (GetFileSizeEx(h, &g) && g.QuadPart > 0 && g.QuadPart < (4 << 20)) {
+    d.resize((size_t)g.QuadPart);
+    DWORD n = 0;
+    if (!ReadFile(h, &d[0], (DWORD)d.size(), &n, NULL) || n != d.size()) d.clear();
+  }
+  CloseHandle(h);
+  return d;
+}
+
+/** Laufzeit-Dateien (laufzeit.txt: je Zeile Pfad TAB Größe TAB SHA-256) aus ziel nach auspack verlinken; 0 = passt nicht */
+static int laufzeit_uebernehmen(void) {
+  std::string neu = datei_lesen(auspack, L"laufzeit.txt"), alt = datei_lesen(ziel, L"laufzeit.txt");
+  if (neu.empty() || neu != alt) return 0;
+  size_t pos = 0;
+  while (pos < neu.size()) {
+    size_t ende = neu.find('\n', pos);
+    if (ende == std::string::npos) ende = neu.size();
+    std::string zeile = neu.substr(pos, ende - pos);
+    pos = ende + 1;
+    if (!zeile.empty() && zeile.back() == '\r') zeile.pop_back();
+    if (zeile.empty()) continue;
+    size_t t1 = zeile.find('\t'), t2 = t1 == std::string::npos ? t1 : zeile.find('\t', t1 + 1);
+    if (t2 == std::string::npos) return 0;
+    std::string pfad8 = zeile.substr(0, t1);
+    uint64_t soll = _strtoui64(zeile.substr(t1 + 1, t2 - t1 - 1).c_str(), NULL, 10);
+    if (pfad8.empty() || pfad8.find("..") != std::string::npos || pfad8[0] == '/' || pfad8.find(':') != std::string::npos) return 0;
+    wchar_t rel[1024];
+    if (MultiByteToWideChar(CP_UTF8, 0, pfad8.c_str(), -1, rel, 1024) <= 0) return 0;
+    for (wchar_t *s = rel; *s; s++) if (*s == L'/') *s = L'\\';
+    wchar_t von[MAX_PATH * 2], nach[MAX_PATH * 2];
+    _snwprintf(von, MAX_PATH * 2, L"%ls\\%ls", ziel, rel);
+    _snwprintf(nach, MAX_PATH * 2, L"%ls\\%ls", auspack, rel);
+    WIN32_FILE_ATTRIBUTE_DATA fa;
+    if (!GetFileAttributesExW(von, GetFileExInfoStandard, &fa)) return 0;
+    if ((((uint64_t)fa.nFileSizeHigh << 32) | fa.nFileSizeLow) != soll) return 0;   // verändert: lieber das volle Paket
+    wchar_t *schnitt = wcsrchr(nach, L'\\');
+    *schnitt = 0; ordner_anlegen(nach); *schnitt = L'\\';
+    if (GetFileAttributesW(nach) != INVALID_FILE_ATTRIBUTES) continue;   // kam mit dem Paket
+    if (!CreateHardLinkW(nach, von, NULL) && !CopyFileW(von, nach, TRUE)) return 0;
+    geschrieben += soll;
+  }
+  return 1;
+}
+
 /* ---------- Installieren (eigener Thread) ---------- */
 
 static DWORD WINAPI installieren(LPVOID) {
@@ -350,6 +408,12 @@ static DWORD WINAPI installieren(LPVOID) {
         else { char *pz = strstr(f8, " l\xC3\xA4sst sich nicht schreiben."); if (pz) { char tmp[300]; *pz = 0; snprintf(tmp, sizeof tmp, "%s cannot be written.", f8); strcpy(f8, tmp); } }
       }
       MultiByteToWideChar(CP_UTF8, 0, f8, -1, fehler, 512);
+      goto ende;
+    }
+    if (teilpaket && !laufzeit_uebernehmen()) {
+      ordner_loeschen(auspack);
+      wcscpy(fehler, TX(L"Dieses Update passt nicht zur installierten Version. Bitte den vollständigen Installer von der Release-Seite laden – deine Installation ist unverändert.",
+                        L"This update does not match the installed version. Please download the full installer from the release page – your installation is unchanged."));
       goto ende;
     }
     // tauschen: alte Version beiseite, neue an ihren Platz, alte löschen (schlägt etwas fehl, bleibt die alte erhalten)
@@ -1448,7 +1512,9 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
   uint8_t anhang[32]; DWORD n = 0;
   LARGE_INTEGER p; p.QuadPart = groesse.QuadPart - 32;
   SetFilePointerEx(quelle, p, NULL, FILE_BEGIN);
-  if (!ReadFile(quelle, anhang, 32, &n, NULL) || n != 32 || memcmp(anhang + 24, "AWSFX002", 8)) {
+  int lesbar = ReadFile(quelle, anhang, 32, &n, NULL) && n == 32;
+  teilpaket = lesbar && !memcmp(anhang + 24, "AWSFXT02", 8);
+  if (!lesbar || (!teilpaket && memcmp(anhang + 24, "AWSFX002", 8))) {
     MessageBoxW(NULL, TX(L"Das Paket ist beschädigt. Bitte noch einmal herunterladen.", L"The package is damaged. Please download it again."), TITEL, MB_OK | MB_ICONERROR);
     return 1;
   }
@@ -1466,6 +1532,12 @@ int WINAPI wWinMain(HINSTANCE hi, HINSTANCE, PWSTR cmd, int) {
     vorhandene_lesen(ziel, sizeof ziel);
   }
   if (!vorhanden_version[0]) aktualisieren = 0;   // nichts da zum Aktualisieren: normaler Assistent
+  if (teilpaket && !aktualisieren) {
+    // das Update-Paket lädt Amberwave selbst; von Hand gestartet (oder ohne Installation) taugt es nicht
+    MessageBoxW(NULL, TX(L"Das ist ein Update-Paket, das Amberwave selbst lädt. Zum Installieren bitte den vollständigen Installer (Amberwave-Windows-Client-….exe) von der Release-Seite nehmen.",
+                         L"This is an update package that Amberwave downloads by itself. To install, please use the full installer (Amberwave-Windows-Client-….exe) from the release page."), TITEL, MB_OK | MB_ICONINFORMATION);
+    return 1;
+  }
   if (aktualisieren) {
     // Verknüpfungen nur erneuern, wo schon welche sind (eine gelöschte Desktop-Verknüpfung bleibt weg)
     wchar_t lnk[MAX_PATH * 2];

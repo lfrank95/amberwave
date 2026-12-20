@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1-beta.30 – Smaller updates
+- **Windows client: updates download only what changed.** Each release now also carries a small update package (`Amberwave-Windows-Update-<version>-<id>.exe`) with just Amberwave's own files – client, engine, VST host – instead of the full ~90 MB installer. The built-in Electron runtime is taken over from the existing installation; the client picks the small package automatically when its runtime matches (checked via a fingerprint in the file name and once more by the installer, file by file), otherwise it falls back to the full installer as before. If anything does not match, the installation stays untouched.
+- The client's main program file now carries only the plain version number (e.g. 0.9.1), so it stays identical across pre-releases and never has to be downloaded again for them.
+- The first update to beta.30 is still the full installer – from then on the small package applies.
+- **Browser and app: only changed files are reloaded after a server update.** Interface files are now versioned by their content instead of their modification date (which is new for every file after each Docker update), so phones and browsers keep everything that did not change.
+
 ## 0.9.1-beta.29 – Smoother transitions
 - **Page changes glide instead of jumping.** The current page stays and steps back slightly until the next one has its content – a loading spinner only appears if that takes noticeably long. The new page then slides in: forward from below, back from above. Inside the settings and the metadata editor the sidebar and tabs stay put and only the content moves.
 - **Album and track lists arrive in a short wave** instead of all at once, also when the list loads a moment after the page.

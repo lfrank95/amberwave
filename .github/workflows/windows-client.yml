@@ -47,6 +47,10 @@ jobs:
           ls -la "$RUNNER_TEMP/aus"
           sha256sum "$RUNNER_TEMP/aus/Amberwave-Windows-Client-$V.exe" | tee "$RUNNER_TEMP/aus/Amberwave-Windows-Client-$V.exe.sha256"
           echo "::notice title=Windows client::Amberwave-Windows-Client-$V.exe, SHA-256 $(cut -d' ' -f1 "$RUNNER_TEMP/aus/Amberwave-Windows-Client-$V.exe.sha256")"
+          for f in "$RUNNER_TEMP"/aus/Amberwave-Windows-Update-*.exe; do
+            sha256sum "$f" > "$f.sha256"
+            echo "::notice title=Update-Paket::$(basename "$f"): $(( $(stat -c %s "$f") / 1048576 )) MB statt $(( $(stat -c %s "$RUNNER_TEMP/aus/Amberwave-Windows-Client-$V.exe") / 1048576 )) MB"
+          done
       # Nur als Anhang am Lauf (Actions → Lauf → Artifacts), 14 Tage
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
         with:
@@ -54,6 +58,8 @@ jobs:
           path: |
             ${{ runner.temp }}/aus/Amberwave-Windows-Client-${{ env.V }}.exe
             ${{ runner.temp }}/aus/Amberwave-Windows-Client-${{ env.V }}.exe.sha256
+            ${{ runner.temp }}/aus/Amberwave-Windows-Update-*.exe
+            ${{ runner.temp }}/aus/Amberwave-Windows-Update-*.exe.sha256
           retention-days: 14
           compression-level: 0
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02   # v4
@@ -115,6 +121,49 @@ jobs:
           if (Test-Path "$ort\alt.txt") { Write-Host "::error title=Stilles Update::alte Dateien nicht ersetzt"; exit 1 }
           if (-not $laeuft) { Write-Host "::error title=Stilles Update::Client nach dem Update nicht gestartet"; exit 1 }
           Write-Host "::notice title=Stilles Update::ohne Klicks von 0.0.1 auf $v, Client danach gestartet"
+      - name: Update-Paket (nur die Amberwave-Dateien)
+        shell: pwsh
+        timeout-minutes: 8
+        run: |
+          # Ausgangslage: die eben installierte Version. Eigene Dateien verändern/ergänzen, Version zurückdrehen – das Update-Paket
+          # muss die Amberwave-Dateien ersetzen, Überzähliges entfernen und die Laufzeit (Electron) aus der Installation übernehmen
+          $ort = "$env:LOCALAPPDATA\Programs\Amberwave"
+          $k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\AmberwaveClient'
+          Get-Process -Name 'Amberwave Client' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep -Seconds 3
+          $upd = Get-ChildItem "$env:RUNNER_TEMP\a\Amberwave-Windows-Update-*.exe" | Select-Object -First 1
+          if (-not $upd) { Write-Host "::error title=Update-Paket::kein Update-Paket gebaut"; exit 1 }
+          $exeLaenge = (Get-Item "$ort\Amberwave Client.exe").Length
+          Set-ItemProperty $k DisplayVersion '0.0.2'
+          Set-Content "$ort\resources\app\main.js" "kaputt"
+          Set-Content "$ort\resources\app\uebrig.txt" "alt"
+          $p = Start-Process -FilePath $upd.FullName -ArgumentList '/aktualisieren' -PassThru
+          if (-not $p.WaitForExit(240000)) { Write-Host "::error title=Update-Paket::nach 4 Minuten nicht fertig"; exit 1 }
+          Start-Sleep -Seconds 5
+          $v = (Get-ItemProperty $k).DisplayVersion
+          $pkg = Get-Content "$ort\resources\app\package.json" -Raw | ConvertFrom-Json
+          $main = (Get-Item "$ort\resources\app\main.js").Length
+          $laeuft = Get-Process -Name 'Amberwave Client' -ErrorAction SilentlyContinue
+          $exe = Test-Path "$ort\Amberwave Client.exe"
+          $dll = @(Get-ChildItem "$ort\*.dll").Count
+          Write-Host "Eintrag: $v · main.js: $main Bytes · uebrig.txt: $(Test-Path "$ort\resources\app\uebrig.txt") · exe: $exe · DLLs: $dll · Client gestartet: $([bool]$laeuft)"
+          $laeuft | Stop-Process -Force -ErrorAction SilentlyContinue
+          if ($v -ne $pkg.version) { Write-Host "::error title=Update-Paket::Version nicht aktualisiert ($v)"; exit 1 }
+          if ($main -lt 1000) { Write-Host "::error title=Update-Paket::main.js nicht ersetzt"; exit 1 }
+          if (Test-Path "$ort\resources\app\uebrig.txt") { Write-Host "::error title=Update-Paket::überzählige Datei nicht entfernt"; exit 1 }
+          if (-not $exe -or (Get-Item "$ort\Amberwave Client.exe").Length -ne $exeLaenge -or $dll -lt 3) { Write-Host "::error title=Update-Paket::Laufzeit nicht übernommen"; exit 1 }
+          if (-not $laeuft) { Write-Host "::error title=Update-Paket::Client danach nicht gestartet"; exit 1 }
+          # passt die Laufzeit nicht (hier: laufzeit.txt verändert), bleibt die Installation, wie sie ist
+          Start-Sleep -Seconds 3
+          Add-Content "$ort\laufzeit.txt" "anders`t1`t0"
+          Set-ItemProperty $k DisplayVersion '0.0.3'
+          $p = Start-Process -FilePath $upd.FullName -ArgumentList '/aktualisieren' -PassThru
+          Start-Sleep -Seconds 40
+          if (-not $p.HasExited) { $p | Stop-Process -Force }
+          $v = (Get-ItemProperty $k).DisplayVersion
+          $ok = (Test-Path "$ort\Amberwave Client.exe") -and ((Get-Item "$ort\resources\app\main.js").Length -gt 1000)
+          if ($v -ne '0.0.3' -or -not $ok) { Write-Host "::error title=Update-Paket::bei fremder Laufzeit trotzdem verändert ($v)"; exit 1 }
+          Write-Host "::notice title=Update-Paket::$($upd.Name) ($([math]::Round($upd.Length / 1MB, 1)) MB): ersetzt, räumt auf, übernimmt die Laufzeit; bei fremder Laufzeit unverändert"
 
   # Beim Veröffentlichen eines Releases (oder von Hand mit „release“): fertig gebaut und getestet → ans Release hängen
   anhaengen:
@@ -142,7 +191,9 @@ jobs:
             echo "::error title=Release::Gebaut wurde $V, das Release ist $TAG – nichts angehängt"; exit 1
           fi
           cd "$RUNNER_TEMP/a"
-          for f in Amberwave-Windows-Client-*.exe; do [ -f "$f" ] && [ ! -f "$f.sha256" ] && sha256sum "$f" > "$f.sha256"; done
+          for f in Amberwave-Windows-*.exe; do [ -f "$f" ] && [ ! -f "$f.sha256" ] && sha256sum "$f" > "$f.sha256"; done
           ls -la
-          gh release upload "$TAG" Amberwave-Windows-Client-*.exe *.sha256 --clobber -R "${{ github.repository }}"
-          echo "::notice title=Release::$(ls Amberwave-Windows-Client-*.exe | tr '\n' ' ')an $TAG angehängt"
+          # erst der volle Installer, dann das Update-Paket
+          gh release upload "$TAG" Amberwave-Windows-Client-*.exe Amberwave-Windows-Client-*.sha256 --clobber -R "${{ github.repository }}"
+          gh release upload "$TAG" Amberwave-Windows-Update-*.exe Amberwave-Windows-Update-*.sha256 --clobber -R "${{ github.repository }}"
+          echo "::notice title=Release::$(ls Amberwave-Windows-*.exe | tr '\n' ' ')an $TAG angehängt"

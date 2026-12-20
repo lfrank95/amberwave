@@ -19,11 +19,52 @@ function app_version(): string
     return (string) konfig()['version'];
 }
 
-/** Asset-URL mit Änderungsdatum als Versionsparameter -> Browser und Cloudflare laden nach Updates neu. */
+/** Asset-URL mit Inhalts-Kennung als Versionsparameter -> Browser und Cloudflare laden nach Updates nur geänderte Dateien neu. */
 function asset_url(string $pfad): string
 {
-    $datei = dirname(__DIR__) . $pfad;
-    return $pfad . '?v=' . (is_file($datei) ? (string) filemtime($datei) : '0');
+    return $pfad . '?v=' . datei_version(dirname(__DIR__) . $pfad);
+}
+
+/**
+ * Versionskennung einer Oberflächen-Datei aus ihrem INHALT (12 Stellen xxh128) – nicht aus dem Änderungsdatum: das ist nach jedem
+ * Update (neues Docker-Image) bei allen Dateien neu, und der Browser lüde dann alles noch einmal. Berechnet wird nur einmal je
+ * Stand der Datei (Pfad, Datum, Größe); die Ergebnisse liegen in einer kleinen Datei im Temp-Ordner.
+ */
+function datei_version(string $datei): string
+{
+    static $karte = null, $geaendert = false;
+    $st = @stat($datei);
+    if ($st === false || !is_file($datei)) {
+        return '0';
+    }
+    $cache = sys_get_temp_dir() . '/aw_dateiversionen.json';
+    if ($karte === null) {
+        $karte = is_file($cache) ? json_decode((string) @file_get_contents($cache), true) : null;
+        $karte = is_array($karte) ? $karte : [];
+        register_shutdown_function(static function () use (&$karte, &$geaendert, $cache): void {
+            if (!$geaendert) {
+                return;
+            }
+            $tmp = $cache . '.' . getmypid() . '.tmp';
+            if (@file_put_contents($tmp, json_encode($karte, JSON_UNESCAPED_SLASHES)) !== false) {
+                @rename($tmp, $cache);
+            } else {
+                @unlink($tmp);
+            }
+        });
+    }
+    $stand = $st['mtime'] . '-' . $st['size'];
+    if (isset($karte[$datei][0], $karte[$datei][1]) && $karte[$datei][0] === $stand) {
+        return (string) $karte[$datei][1];
+    }
+    $h = @hash_file(in_array('xxh128', hash_algos(), true) ? 'xxh128' : 'md5', $datei);
+    $v = $h === false ? $stand : substr($h, 0, 12);
+    if (count($karte) > 2000) {
+        $karte = [];   // aufgeräumt: alte Pfade (frühere Fassungen) fallen raus
+    }
+    $karte[$datei] = [$stand, $v];
+    $geaendert = true;
+    return $v;
 }
 
 /**
@@ -41,14 +82,14 @@ function import_map_json(): string
         if ($b && $name !== '/js/i18n_en.js') {
             continue;
         }
-        $imports[$name] = $name . '?v=' . filemtime($datei) . '-' . filesize($datei);
+        $imports[$name] = $name . '?v=' . datei_version($datei);
     }
     if ($b) {
         // die Stücke des Bündels importieren einander ohne ?v= – die Karte hängt es an (sonst lüde der Browser sie doppelt: einmal vorgeladen mit, einmal ohne)
         foreach ($b['dateien'] as $f) {
             $datei = dirname(__DIR__) . '/js/_b/' . $f;
             if (is_file($datei)) {
-                $imports['/js/_b/' . $f] = '/js/_b/' . $f . '?v=' . filemtime($datei);
+                $imports['/js/_b/' . $f] = '/js/_b/' . $f . '?v=' . datei_version($datei);
             }
         }
     }

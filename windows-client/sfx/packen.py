@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Selbstentpackendes Paket bauen: packen.py stub.exe ordner ziel.exe
+"""Selbstentpackendes Paket bauen: packen.py stub.exe ordner ziel.exe [teil]
+Mit „teil“: Update-Paket (Anhang "AWSFXT02") – nur die Amberwave-Dateien, die Laufzeit übernimmt der Assistent aus der Installation.
 Hängt an die stub.exe einen xz-Strom (LZMA2 9e mit x86-Filter) mit allen Dateien des Ordners und den Anhang an
 (u64 Beginn, u64 Länge, u64 entpackte Größe, "AWSFX002" – die Größe zeigt der Assistent als benötigten Platz)."""
 import lzma, os, shutil, struct, subprocess, sys
 
 stub, ordner, ziel = sys.argv[1:4]
+teil = len(sys.argv) > 4 and sys.argv[4] == 'teil'
 tmp = ziel + '.xz.tmp'
 # Stufe: AW_XZ_STUFE (Standard 9e); ohne xz-Programm (z. B. unter Windows) mit Pythons lzma – gleiches Format
 stufe = os.environ.get('AW_XZ_STUFE', '9e')
@@ -53,6 +55,6 @@ with open(ziel, 'wb') as aus:
             aus.write(b)
     laenge = aus.tell() - beginn
     roh = sum(os.path.getsize(p) for p in dateien)
-    aus.write(struct.pack('<QQQ', beginn, laenge, roh) + b'AWSFX002')
+    aus.write(struct.pack('<QQQ', beginn, laenge, roh) + (b'AWSFXT02' if teil else b'AWSFX002'))
 os.remove(tmp)
 print(f'{ziel}: {len(dateien)} Dateien, {os.path.getsize(ziel) / 1e6:.1f} MB')
