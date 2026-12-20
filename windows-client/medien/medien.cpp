@@ -188,7 +188,7 @@ static void melden(const char *zeile) {
 }
 
 /* ---------- Ereignis-Empfänger (Knopf gedrückt, Stelle gewünscht) ---------- */
-struct Empfaenger : public IUnknown {
+struct Empfaenger final : public IUnknown {   // final: kein virtueller Destruktor (der verschöbe die COM-Methodentabelle)
   LONG zaehler = 1;
   GUID iid;
   int art;   // 0 = Knopf, 1 = Stelle

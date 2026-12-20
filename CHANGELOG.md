@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1-beta.31 – Windows media controls and taskbar preview
+- **Windows media controls:** the Windows client now registers with Windows as a media source. What is playing – title, artist, album, cover, position and play/pause – appears in the media flyout next to the volume overlay, in the Windows 11 quick settings and on the lock screen. Play, pause, next, previous and dragging the timeline there control Amberwave.
+- **Media keys now go through Windows:** keyboard media keys and headset buttons reach Amberwave via the media controls, so Amberwave no longer holds on to the keys when it is not playing (Spotify & Co. get them again). If Windows does not offer the media controls, the previous global shortcuts are used as before.
+- **Taskbar preview (Aero Peek):** previous, play/pause and next buttons below the thumbnail, and the thumbnail itself shows just the cover and title of the player bar instead of the whole window; hovering it shows title and artist.
+- Installed clients show the media controls under the name and icon of the Amberwave start-menu entry.
+
 ## 0.9.1-beta.30 – Smaller updates
 - **Windows client: updates download only what changed.** Each release now also carries a small update package (`Amberwave-Windows-Update-<version>-<id>.exe`) with just Amberwave's own files – client, engine, VST host – instead of the full ~90 MB installer. The built-in Electron runtime is taken over from the existing installation; the client picks the small package automatically when its runtime matches (checked via a fingerprint in the file name and once more by the installer, file by file), otherwise it falls back to the full installer as before. If anything does not match, the installation stays untouched.
 - The client's main program file now carries only the plain version number (e.g. 0.9.1), so it stays identical across pre-releases and never has to be downloaded again for them.
