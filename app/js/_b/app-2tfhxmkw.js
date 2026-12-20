@@ -1,0 +1,47 @@
+import{G,p,e,i,o,t,g,he,y,O,a,At}from"./app-bv6a8pg6.js";function $e(n){return n===1||n===!0?`<span class="e-badge" title="${e("Explizit")}" aria-label="${e("Explizit")}">E</span>`:""}var Ee={album:"Album",single:"Single",ep:"EP",broadcast:e("Sendung"),sonstiges:e("Sonstiges")},Oe={compilation:e("Kompilation"),soundtrack:"Soundtrack",live:"Live",remix:e("Remix-Album"),"dj-mix":"DJ-Mix",spokenword:e("Wortbeitrag"),audiobook:e("Hörbuch"),demo:"Demo",interview:"Interview","mixtape/street":"Mixtape","audio drama":e("Hörspiel"),"field recording":e("Feldaufnahme")},Y={person:"Person",gruppe:"Band",orchester:e("Orchester"),chor:e("Chor"),figur:e("Figur"),sonstiges:G==="en"?"Artist":"Künstler"},M=null;function S(n){if(!n)return"";if(n==="XW")return e("weltweit");if(n==="XE")return e("Europa");try{return M??=new Intl.DisplayNames([p],{type:"region"}),M.of(n)||n}catch(r){return n}}function Me(n){let r=[],d=(n.zusatz||[]).map((l)=>Oe[l]||l);if(n.typ&&(n.typ!=="album"||!d.length))r.push(Ee[n.typ]||n.typ);return r.push(...d),r.join(" · ")}function U(n,r={}){let d=r.ohneKuenstler?n.jahr||Me(n):`${he(n.kuenstler)}${n.jahr?` · ${n.jahr}`:""}`,l=n.weiter&&r.fortschritt?`<div class="kachel-fortschritt"><i style="width:${Math.max(4,Math.min(100,r.fortschritt(n)))}%"></i></div>`:"",c=`/alben/${n.id}${n.einzeln&&n.edition_id?`?edition=${n.edition_id}`:""}`;return`<div class="kachel" data-album-kachel="${n.id}">
+    <div class="kachel-cover">
+      <a class="kachel-bild" href="${c}" data-link aria-label="${t(n.titel)}"${/^#[0-9a-f]{6}$/.test(n.farbe||"")?` style="background:${n.farbe}"`:""}>${At(n.cover,n.titel)}${l}${n.favorit&&r.herz!==!1?`<span class="herz-mini">${a("herzVoll",18)}</span>`:""}</a>
+      <button type="button" class="kachel-play" data-aktion="album-play" data-id="${n.id}" ${n.einzeln&&n.edition_id?`data-edition="${n.edition_id}"`:""} aria-label="${t(n.titel)} abspielen">${a("play",22)}</button>
+    </div>
+    <div class="kachel-text">
+      <a class="kachel-titel" href="${c}" data-link title="${t(n.titel)}${n.version?` – ${t(n.version)}`:""}" style="color:inherit;display:block">${t(n.titel)}${$e(n.explizit)}${n.version?` <span class="kachel-version">${t(n.version)}</span>`:""}</a>
+      <div class="kachel-unter">${d}</div>
+      ${n.hinweis?`<div class="kachel-hinweis" title="${t(n.hinweis)}">${t(n.hinweis)}</div>`:""}
+    </div>
+  </div>`}function Le(n,r=""){return`<a class="kachel kuenstler-kachel" href="/kuenstler/${n.id}" data-link>
+    <span class="kachel-bild">${n.bild?`<img src="${t(n.bild)}" alt="" loading="lazy">`:`<span class="platzhalter">${t(O(n.name))}</span>`}</span>
+    <span class="kachel-text"><span class="kachel-titel" style="display:block">${t(n.name)}</span>${r?`<span class="kachel-unter" style="display:block">${t(r)}</span>`:""}</span>
+  </a>`}function F(n){return`<div class="raster">${n}</div>`}function Te(n){return`<div class="reihe">${n}</div>`}function j(n,r,d=""){if(!r)return"";return`<section class="abschnitt"><div class="abschnitt-kopf"><h2>${n}</h2>${d}</div>${r}</section>`}function z(n,r="",d=""){return`<div class="leer"><h3>${t(n)}</h3>${r?`<p>${r}</p>`:""}${d}</div>`}function ln(){return'<span class="spielt-anzeige" aria-hidden="true"><i></i><i></i><i></i></span>'}function kt(n){if(!n)return"";let r=n.codec==="alac"?"ALAC":(n.datei||n.codec||"").toUpperCase();if(n.bittiefe>0)return`${r} ${n.bittiefe}/${String(Math.round(n.abtastrate/100)/10).replace(/\.0$/,"")}`;return n.bitrate?`${r} ${Math.round(n.bitrate/1000)} kbit/s`:r}function x(n){return n.instrumente&&n.instrumente.length?n.instrumente.join(", "):n.rolle}function vt(n,r,d,l={}){let c=y(d),u=null,k=new Set(n.map((s)=>s.disc)).size>1,h="",w=l.lautheit!==!1&&n.some((s)=>s.lautheit),m=(s,v=1)=>s==null?"–":o(s,v).replace("-","−");return n.forEach((s,v)=>{if(k&&s.disc!==u)u=s.disc,h+=`<div class="disc-titel">${a("alben",16)}<span>${t(s.disc_titel?e("CD {nr} · {titel}",{nr:s.disc,titel:s.disc_titel}):e("CD {nr}",{nr:s.disc}))}</span></div>`;let T=y(s.kuenstler)!==c,_=(s.credits||[]).filter((b)=>b.gruppe==="musiker"&&!(d||[]).some((A)=>A.id===b.kuenstler.id)).slice(0,2),f=[];if(T)f.push(he(s.kuenstler));if(!T&&_.length&&l.gaesteZeigen!==!1)f.push(_.map((b)=>`${t(x(b))}: <a href="/kuenstler/${b.kuenstler.id}" data-link>${t(b.kuenstler.name)}</a>`).join(" · "));if(!s.verfuegbar)f.push(`<span>${e("Datei fehlt")}</span>`);h+=`<div class="track${s.verfuegbar?"":" nicht-da"}" data-track-id="${s.id}">
+      <div class="track-nr"><span>${t(String(s.nr))}</span>${s.verfuegbar?`<button type="button" data-aktion="track-play" data-liste="${r}" data-i="${v}" aria-label="${e("{titel} abspielen",{titel:t(s.titel)})}">${a("play",18)}</button>`:""}</div>
+      <div class="track-haupt">
+        <div class="track-titel" ${s.verfuegbar?`data-aktion="track-play" data-liste="${r}" data-i="${v}" style="cursor:pointer"`:""}>${t(s.titel)}${$e(s.explizit)}</div>
+        ${f.length?`<div class="track-unter">${f.join(" · ")}</div>`:""}
+      </div>
+      ${w?`<div class="track-lufs nur-pc" data-lh-i="${v}" ${s.lautheit?`title="${t(e("{lufs} LUFS integriert · LRA {lra} LU · True-Peak {tp} dBTP",{lufs:m(s.lautheit.lufs),lra:m(s.lautheit.lra),tp:m(s.lautheit.true_peak)}))}"`:""}>${s.lautheit?m(s.lautheit.lufs):""}</div>`:""}
+      <div class="track-dauer">${s.laenge_ms?g(s.laenge_ms):""}</div>
+      <div class="track-knoepfe">
+        <button type="button" class="btn-ico${s.favorit?" an":""}" data-aktion="fav" data-art="track" data-id="${s.id}" aria-label="${e("Favorit")}" aria-pressed="${s.favorit?"true":"false"}">${a(s.favorit?"herzVoll":"herz",18)}</button>
+        <button type="button" class="btn-ico" data-aktion="track-menue" data-liste="${r}" data-i="${v}" data-menue-anker aria-label="${e("Mehr zu {titel}",{titel:t(s.titel)})}">${a("mehr",18)}</button>
+      </div>
+      ${(s.credits||[]).length?`<div class="track-mehr" hidden data-track-credits="${s.id}">${E(s.credits)}</div>`:""}
+    </div>`}),`<div class="trackliste${w?" mit-lufs":""}">${h}</div>`}function E(n){let r=new Map;for(let d of n){let l=x(d);if(!r.has(l))r.set(l,[]);if(!r.get(l).some((c)=>c.id===d.kuenstler.id))r.get(l).push(d.kuenstler)}return`<div class="track-credits">${[...r].map(([d,l])=>`<span><b>${t(d)}:</b> ${l.map((c)=>`<a href="/kuenstler/${c.id}" data-link>${t(c.name)}</a>`).join(", ")}</span>`).join("")}</div>`}function ce(n,r,d={}){if(!n.length)return"";return`<div class="trackliste">${n.map((l,c)=>`
+    <div class="track${l.verfuegbar===!1?" nicht-da":""}" data-track-id="${l.id}" style="grid-template-columns: 46px minmax(0,1fr) auto auto">
+      <div class="track-nr" style="width:46px;height:46px">
+        <span style="width:46px;height:46px;border-radius:8px;overflow:hidden;display:block;background:rgba(255,181,71,.14)">${l.album?.cover?`<img src="${t(l.album.cover)}" alt="" loading="lazy" style="width:100%;height:100%;object-fit:cover">`:""}</span>
+        ${l.verfuegbar!==!1?`<button type="button" data-aktion="track-play" data-liste="${r}" data-i="${c}" aria-label="${e("{titel} abspielen",{titel:t(l.titel)})}" style="background:rgba(0,0,0,.45)">${a("play",18)}</button>`:""}
+      </div>
+      <div class="track-haupt">
+        <div class="track-titel" ${l.verfuegbar!==!1?`data-aktion="track-play" data-liste="${r}" data-i="${c}" style="cursor:pointer"`:""}>${t(l.titel)}${$e(l.explizit)}</div>
+        <div class="track-unter">${he(l.kuenstler)}${l.album?` · <a href="/alben/${l.album.id}" data-link>${t(l.album.titel)}</a>`:""}${d.zusatz?` · ${t(d.zusatz(l))}`:""}</div>
+      </div>
+      <div class="track-dauer">${l.laenge_ms?g(l.laenge_ms):""}</div>
+      <div class="track-knoepfe">
+        ${d.entfernen?`<button type="button" class="btn-ico" data-aktion="${d.entfernen}" data-i="${c}" aria-label="${e("Aus der Playlist entfernen")}">${a("zu",18)}</button>`:""}
+        <button type="button" class="btn-ico${l.favorit?" an":""}" data-aktion="fav" data-art="track" data-id="${l.id}" aria-label="${e("Favorit")}" aria-pressed="${l.favorit?"true":"false"}">${a(l.favorit?"herzVoll":"herz",18)}</button>
+        <button type="button" class="btn-ico" data-aktion="track-menue" data-liste="${r}" data-i="${c}" data-menue-anker aria-label="${e("Mehr")}">${a("mehr",18)}</button>
+      </div>
+    </div>`).join("")}</div>`}function Dn(n,r){if(!n||!n.length)return"";let d=(c)=>{let u=c.tracks&&c.tracks.length?` · ${c.tracks.length>6?i(c.tracks.length,"ein Titel","{n} Titel"):e("Titel {liste}",{liste:c.tracks.join(", ")})}`:"";return`<div class="credit"><a href="/kuenstler/${c.kuenstler.id}" data-link>${t(c.kuenstler.name)}</a><span class="rolle">${t(x(c))}${c.gast?` (${e("Gast")})`:""}${t(u)}</span></div>`},l=n.map((c)=>{let u=c.gruppe==="musiker"?8:12,k=c.eintraege.slice(0,u).map(d).join(""),h=c.eintraege.slice(u);return`<div class="credit-gruppe"><h4>${t(c.titel)}</h4>${k}${h.length?`<div hidden data-mehr-inhalt>${h.map(d).join("")}</div>
+      <button type="button" class="pille" data-aktion="mehr-zeigen" style="margin-top:6px">${e("+ {n} weitere anzeigen",{n:h.length})}</button>`:""}</div>`}).join("");return`<div class="glass-panel credits"><h2>${e("Mitwirkende")}</h2>${l}${r?`<div class="quelle"><i></i>${t(r)}</div>`:""}</div>`}function Cn(n){return(n||[]).filter((r)=>r.format&&(["wav","aif","aiff"].includes(r.format.datei)&&/^pcm_[su]\d/.test(r.format.codec||"")||r.format.codec==="alac")).length}
+export{$e,Ee,Oe,Y,S,Me,U,Le,F,Te,j,z,ln,kt,vt,ce,Dn,Cn};
+
+//# debugId=4FCB63315860631564756E2164756E21

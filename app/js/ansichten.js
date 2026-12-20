@@ -17,9 +17,7 @@ import { connectSendenEintraege } from './connect.js';
 
 // Bearbeiten-Dialoge (nur Admins) liegen in verwaltung.js – das wird erst geladen, wenn einer aufgerufen wird (240 KB weniger beim Start)
 const vwLazy = (name) => (...a) => import('./verwaltung.js').then((m) => m[name](...a));
-const albumBearbeiten = vwLazy('albumBearbeiten'), kuenstlerBearbeiten = vwLazy('kuenstlerBearbeiten'), trackBearbeiten = vwLazy('trackBearbeiten');
-const titellisteBearbeiten = vwLazy('titellisteBearbeiten'), mitwirkendeBearbeiten = vwLazy('mitwirkendeBearbeiten'), editionBearbeiten = vwLazy('editionBearbeiten');
-const editionLoeschen = vwLazy('editionLoeschen'), editionMenue = vwLazy('editionMenue'), coverHochladen = vwLazy('coverHochladen');
+const editionLoeschen = vwLazy('editionLoeschen'), editionMenue = vwLazy('editionMenue');
 const albumAufraeumen = vwLazy('albumAufraeumen'), flacUmwandeln = vwLazy('flacUmwandeln'), editionenZusammenlegen = vwLazy('editionenZusammenlegen');
 
 const albumCache = new Map();
@@ -247,7 +245,7 @@ function trackMenue(app, anker, tk, l, i) {
   if (app.ich.user.rolle === 'admin') {
     eintraege.push({ trenner: true });
     if (tk.verfuegbar === false) eintraege.push({ text: t('Aus anderem Album übernehmen …'), icon: 'album', aktion: () => titelUebernehmen(app, tk) });
-    eintraege.push({ text: t('Titel bearbeiten …'), icon: 'bearbeiten', aktion: () => trackBearbeiten(app, tk.id, () => neuLaden(app)) });
+    if (tk.album) eintraege.push({ text: t('Titel bearbeiten …'), icon: 'bearbeiten', aktion: () => app.navigieren(`/verwaltung/album/${tk.album.id}/titel?titel=${tk.id}`) });
     eintraege.push({ text: t('In andere Edition verschieben …'), icon: 'tauschen', aktion: () => editionenZusammenlegen(app, { track_id: tk.id }, () => neuLaden(app)) });
   }
   menue(anker, eintraege);
@@ -331,24 +329,24 @@ function albumMenue(app, anker, a) {
   menue(anker, eintraege);
 }
 
-/** Alles, was ein Admin an einem Album bearbeiten kann (Album-Menü und Knopf „Bearbeiten“) */
+/** Alles, was ein Admin an einem Album bearbeiten kann (Album-Menü und Knopf „Bearbeiten“) – der Editor hat je Bereich einen Reiter */
 function bearbeitenEintraege(app, a) {
   const fertig = () => neuLaden(app);
-  const ed = { id: a.edition.id, titel: a.edition.titel || a.titel };
+  const ed = a.edition.id;
+  const zu = (tab) => () => app.navigieren(`/verwaltung/album/${a.id}${tab ? '/' + tab : ''}${a.editionen?.length > 1 ? `?edition=${ed}` : ''}`);
   const e = [
-    { text: t('Album bearbeiten …'), icon: 'bearbeiten', aktion: () => albumBearbeiten(app, a.id, fertig) },
-    { text: t('Titelliste bearbeiten …'), icon: 'warteschlange', aktion: () => titellisteBearbeiten(app, a.edition.id, fertig) },
-    { text: t('Mitwirkende bearbeiten …'), icon: 'kuenstler', aktion: () => mitwirkendeBearbeiten(app, ed, fertig) },
-    { text: t('Edition bearbeiten …'), icon: 'alben', aktion: () => editionBearbeiten(app, { id: a.edition.id }, fertig) },
-    { text: t('Edition löschen …'), icon: 'muell', rot: true, aktion: () => editionLoeschen(app, { id: a.edition.id }, fertig) },
-    { text: t('Cover hochladen …'), icon: 'album', aktion: () => coverHochladen(app, ed, fertig) },
-    { text: t('Mit MusicBrainz abgleichen'), icon: 'suche', aktion: () => app.navigieren(`/verwaltung/abgleich/${a.edition.id}`) },
-    { text: t('Dateien aufräumen …'), icon: 'verlauf', aktion: () => albumAufraeumen(app, a.edition.id) },
+    { text: t('Album bearbeiten …'), icon: 'bearbeiten', aktion: zu('') },
+    { text: t('Titel bearbeiten …'), icon: 'warteschlange', aktion: zu('titel') },
+    { text: t('Mitwirkende bearbeiten …'), icon: 'kuenstler', aktion: zu('mitw') },
+    { text: t('Edition und Cover …'), icon: 'alben', aktion: zu('edition') },
+    { text: t('Tags in den Dateien …'), icon: 'ordner', aktion: zu('dateien') },
+    { text: t('Mit MusicBrainz abgleichen'), icon: 'suche', aktion: () => app.navigieren(`/verwaltung/abgleich/${ed}`) },
+    { text: t('Dateien aufräumen …'), icon: 'verlauf', aktion: () => albumAufraeumen(app, ed) },
   ];
   const nFlac = flacKandidaten(a.tracks);
-  if (nFlac) e.push({ text: t('Verlustfreie Titel in FLAC umwandeln ({n})', { n: nFlac }), icon: 'download', aktion: () => flacUmwandeln(app, a.edition.id, fertig) });
+  if (nFlac) e.push({ text: t('Verlustfreie Titel in FLAC umwandeln ({n})', { n: nFlac }), icon: 'download', aktion: () => flacUmwandeln(app, ed, fertig) });
   if (a.editionen && a.editionen.length > 1) e.push({ text: t('Editionen anzeigen …'), icon: 'alben', aktion: () => editionWaehlen(app, a) });
-  (a.kuenstler || []).slice(0, 4).forEach((k) => e.push({ text: t('Künstler „{name}“ bearbeiten …', { name: k.name }), icon: 'kuenstler', aktion: () => kuenstlerBearbeiten(app, k.id, fertig) }));
+  e.push({ text: t('Edition löschen …'), icon: 'muell', rot: true, aktion: () => editionLoeschen(app, { id: ed }, fertig) });
   return e;
 }
 
@@ -800,7 +798,7 @@ export const ansichten = {
       bio.style.maxHeight = zu ? 'none' : '9.5em';
       ev.currentTarget.textContent = zu ? t('Weniger') : t('Weiterlesen');
     });
-    ziel.querySelector('[data-bearbeiten]')?.addEventListener('click', () => kuenstlerBearbeiten(app, id, () => app.navigieren(`/kuenstler/${id}`, false)));
+    ziel.querySelector('[data-bearbeiten]')?.addEventListener('click', () => app.navigieren(`/verwaltung/kuenstler/${id}`));
     ziel.querySelector('[data-kuenstler-radio]')?.addEventListener('click', () => app.player.radioStarten({ art: 'kuenstler', id }));
     beliebtLaden(app, ziel, id, signal);
   },

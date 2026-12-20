@@ -27,7 +27,7 @@ require_once __DIR__ . '/i18n.php';
 
 const DL_AUDIO_BEILAGEN = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf', 'cue', 'log', 'lrc'];
 
-/** Usenet-Downloads eingeschaltet? (Einstellungen → Downloads; neu eingerichtet aus) */
+/** Usenet-Downloads eingeschaltet? (Einstellungen › Dienste & Downloads; neu eingerichtet aus) */
 function dl_aktiv(): bool
 {
     return einstellung('usenet_aktiv') === '1';
@@ -36,7 +36,7 @@ function dl_aktiv(): bool
 function dl_aktiv_pruefen(): void
 {
     if (!dl_aktiv()) {
-        throw new ApiFehler(t('Usenet-Downloads sind ausgeschaltet – einschalten unter Einstellungen → Downloads.'), 409);
+        throw new ApiFehler(t('Usenet-Downloads sind ausgeschaltet – einschalten unter Einstellungen › Dienste & Downloads.'), 409);
     }
 }
 
@@ -357,7 +357,7 @@ function dl_sab(string $modus, array $param = [], ?array $post = null, ?array $c
 {
     $c = $client ?? dl_client(0);
     if (!$c || !$c['bereit']) {
-        throw new ApiFehler(t('{name} ist noch nicht eingerichtet (Einstellungen → Downloads).', ['name' => $c['name'] ?? 'SABnzbd']));
+        throw new ApiFehler(t('{name} ist noch nicht eingerichtet (Einstellungen › Dienste & Downloads).', ['name' => $c['name'] ?? 'SABnzbd']));
     }
     $wer = $c['name'];
     $fehler = static fn(string $art, string $text) => new ApiFehler($text, 400, ['sab_art' => $art, 'sab_modus' => $modus]);
@@ -507,7 +507,7 @@ function dl_prowlarr(string $pfad, array $param = [], ?array $idx = null): array
 {
     $i = $idx ?? dl_indexer(0);
     if (!$i || $i['url'] === '' || $i['key'] === '') {
-        throw new ApiFehler(t('{name} ist noch nicht eingerichtet (Einstellungen → Downloads).', ['name' => $i['name'] ?? 'Prowlarr']));
+        throw new ApiFehler(t('{name} ist noch nicht eingerichtet (Einstellungen › Dienste & Downloads).', ['name' => $i['name'] ?? 'Prowlarr']));
     }
     return dl_json(dl_http(dl_prowlarr_url($i, $pfad, $param), ['X-Api-Key: ' . $i['key'], 'Accept: application/json'], null, 60), $i['name']);
 }
@@ -897,7 +897,7 @@ function dl_suchen(string $begriff, string $kuenstler = '', string $album = ''):
     }
     $indexer = dl_indexer_liste(true);
     if (!$indexer) {
-        throw new ApiFehler(t('Noch kein Suchanbieter eingerichtet (Einstellungen → Downloads).'));
+        throw new ApiFehler(t('Noch kein Suchanbieter eingerichtet (Einstellungen › Dienste & Downloads).'));
     }
     $clients = [];
     foreach (dl_client_liste() as $c) {
@@ -1056,7 +1056,7 @@ function dl_holen(string $suche, int $nr, array $user, bool $trotzdem = false, s
     // Suchen von vor der Erweiterung kennen weder Anbieter noch Client: Standard-Prowlarr → Standard-SABnzbd
     $c = dl_client((int) ($t['client'] ?? 0));
     if (!$c || !$c['bereit']) {
-        throw new ApiFehler(t('Der Downloadclient für diesen Treffer ist nicht eingerichtet oder ausgeschaltet (Einstellungen → Downloads).'));
+        throw new ApiFehler(t('Der Downloadclient für diesen Treffer ist nicht eingerichtet oder ausgeschaltet (Einstellungen › Dienste & Downloads).'));
     }
     $body = dl_nzb_holen($t);
     $name = trim(preg_replace('/[^\pL\pN ._()\[\]&,+\'-]+/u', ' ', $t['titel']) ?: 'Download');
@@ -1590,7 +1590,7 @@ function dl_importe(): int
     require_once __DIR__ . '/schreibschutz.php';
     if (!musik_schreiben_erlaubt()) {
         // Musikordner auf „nur lesen“: Fertiges bleibt im Download-Ordner liegen und wird übernommen, sobald Schreiben erlaubt ist
-        db_tun("UPDATE downloads SET meldung = :m WHERE status = 'fertig'", ['m' => mb_substr(t('Wartet: Der Musikordner steht auf „nur lesen“ (Einstellungen → Bibliothek & Automatik).'), 0, 1000)]);
+        db_tun("UPDATE downloads SET meldung = :m WHERE status = 'fertig'", ['m' => mb_substr(t('Wartet: Der Musikordner steht auf „nur lesen“ (Einstellungen › Bibliothek).'), 0, 1000)]);
         return 0;
     }
     // Zwischenordner abgebrochener Importe (Container-Neustart mitten im Kopieren) nach 6 Stunden entfernen
@@ -1732,7 +1732,7 @@ function dl_pruefen(bool $mitNetz = true): array
 function dl_indexer_pruefen(array $i): array
 {
     if ($i['url'] === '' || $i['key'] === '') {
-        return ['ok' => false, 'text' => t('{name}: Adresse oder API-Schlüssel fehlt', ['name' => $i['name']]), 'tipp' => t('Unter Einstellungen → Downloads eintragen.')];
+        return ['ok' => false, 'text' => t('{name}: Adresse oder API-Schlüssel fehlt', ['name' => $i['name']]), 'tipp' => t('Unter Einstellungen › Dienste & Downloads eintragen.')];
     }
     try {
         if ($i['art'] === 'prowlarr') {
@@ -1756,7 +1756,7 @@ function dl_indexer_pruefen(array $i): array
         return ['ok' => true, 'text' => t('{name} erreichbar · {musik}', ['name' => $i['name'] . ($caps['titel'] !== '' && $caps['titel'] !== $i['name'] ? ' (' . $caps['titel'] . ')' : ''), 'musik' => $musik]), 'tipp' => ''];
     } catch (Throwable $e) {
         return ['ok' => false, 'text' => t('{name}: {fehler}', ['name' => $i['name'], 'fehler' => $e->getMessage()]),
-            'tipp' => $i['art'] === 'prowlarr' ? t('Adresse und API-Schlüssel unter Einstellungen → Downloads (oder PROWLARR_URL / PROWLARR_API_KEY).') : t('Adresse, API-Pfad (meist /api) und API-Schlüssel unter Einstellungen → Downloads prüfen.')];
+            'tipp' => $i['art'] === 'prowlarr' ? t('Adresse und API-Schlüssel unter Einstellungen › Dienste & Downloads (oder PROWLARR_URL / PROWLARR_API_KEY).') : t('Adresse, API-Pfad (meist /api) und API-Schlüssel unter Einstellungen › Dienste & Downloads prüfen.')];
     }
 }
 
@@ -1772,7 +1772,7 @@ function dl_client_pruefen(array $c, bool $mitNetz, bool $mehrere): array
     $sabPfade = [];
     if ($mitNetz) {
         $ohneName = static fn(Throwable $e) => preg_replace('/^' . preg_quote($c['name'], '/') . ':\s*/u', '', $e->getMessage());
-        $tippAdresse = $c['standard'] ? t('Adresse und API-Schlüssel unter Einstellungen → Downloads (oder SABNZBD_URL / SABNZBD_API_KEY).') : t('Adresse, API-Pfad und API-Schlüssel unter Einstellungen → Downloads prüfen.');
+        $tippAdresse = $c['standard'] ? t('Adresse und API-Schlüssel unter Einstellungen › Dienste & Downloads (oder SABNZBD_URL / SABNZBD_API_KEY).') : t('Adresse, API-Pfad und API-Schlüssel unter Einstellungen › Dienste & Downloads prüfen.');
         try {
             // 1. Pflicht: version – zeigt Erreichbarkeit, Schlüssel und ob überhaupt eine SABnzbd-Schnittstelle antwortet
             $v = dl_sab('version', [], null, $c);
@@ -1792,7 +1792,7 @@ function dl_client_pruefen(array $c, bool $mitNetz, bool $mehrere): array
                 $p['sab'] = $ok(t('{name} {version} erreichbar, Kategorie „{kategorie}“ vorhanden', ['name' => $c['name'], 'version' => $version, 'kategorie' => $kat]) . $woher);
             } else {
                 $p['sab'] = $nein(t('{name} erreichbar, aber die Kategorie „{kategorie}“ gibt es dort nicht', ['name' => $c['name'], 'kategorie' => $kat]) . $woher,
-                    t('Im Downloadclient die Kategorie anlegen oder unter Einstellungen → Downloads eine vorhandene wählen ({liste}).', ['liste' => $liste !== '' ? $liste : '–']));
+                    t('Im Downloadclient die Kategorie anlegen oder unter Einstellungen › Dienste & Downloads eine vorhandene wählen ({liste}).', ['liste' => $liste !== '' ? $liste : '–']));
             }
             // Wo legt der Client die Kategorie ab? complete_dir + Kategorie-Ordner (relativ) oder absoluter Kategorie-Pfad
             $katDir = $kinfo['kat_ordner'][$kat] ?? '';
@@ -1845,7 +1845,7 @@ function dl_client_pruefen(array $c, bool $mitNetz, bool $mehrere): array
         if ($k['nach_import'] === 'loeschen') {
             $p['schreiben'] = is_writable($w)
                 ? $ok(t('{vor}Download-Ordner ist beschreibbar – Originale werden nach dem Import gelöscht', ['vor' => $vor]))
-                : $nein(t('{vor}Download-Ordner ist nur lesbar, „Original löschen“ ist aber eingestellt', ['vor' => $vor]), t('In der .env DOWNLOAD_MOUNT_MODUS=ro entfernen (Standard rw) und docker compose up -d – oder unter Einstellungen → Downloads „Original behalten“ wählen.'));
+                : $nein(t('{vor}Download-Ordner ist nur lesbar, „Original löschen“ ist aber eingestellt', ['vor' => $vor]), t('In der .env DOWNLOAD_MOUNT_MODUS=ro entfernen (Standard rw) und docker compose up -d – oder unter Einstellungen › Dienste & Downloads „Original behalten“ wählen.'));
         } else {
             $p['schreiben'] = $ok(t('{vor}Originale bleiben nach dem Import liegen (Einstellung „behalten“)', ['vor' => $vor]));
         }
@@ -1873,7 +1873,7 @@ function dl_client_pruefen(array $c, bool $mitNetz, bool $mehrere): array
             $p['pfad'] = $nein(t('{vor}Eingebunden ist ein Überordner: {client} legt „{kategorie}“ in {pfad} ab, der Import-Ordner zeigt aber auf den Ordner darüber', ['vor' => $vor, 'client' => $c['name'], 'kategorie' => $kat, 'pfad' => $w . '/' . $drin]),
                 $c['standard'] && $c['import_ordner'] === ''
                     ? t('DOWNLOAD_PFAD in der .env um „/{unter}“ ergänzen{host}, dann docker compose up -d. Sonst findet Amberwave fertige Downloads nicht.', ['unter' => $drin, 'host' => $hostPfad ? ' (' . rtrim($hostPfad, '/') . '/' . $drin . ')' : ''])
-                    : t('Den Import-Ordner dieses Clients um „/{unter}“ ergänzen (Einstellungen → Downloads).', ['unter' => $drin]));
+                    : t('Den Import-Ordner dieses Clients um „/{unter}“ ergänzen (Einstellungen › Dienste & Downloads).', ['unter' => $drin]));
         } elseif ($letztSab !== '' && ($letztSab === $letztHost || $letztSab === $letztWir)) {
             $p['pfad'] = $ok(t('{vor}{client} legt „{kategorie}“ unter …/{ordner} ab – das passt zum eingebundenen Ordner', ['vor' => $vor, 'client' => $c['name'], 'kategorie' => $kat, 'ordner' => basename($sabZiel)]));
         } else {
@@ -1890,7 +1890,7 @@ function dl_testen(): array
     return dl_pruefen(true);
 }
 
-// ---------- Anbieter verwalten (Einstellungen → Downloads) ----------
+// ---------- Anbieter verwalten (Einstellungen › Dienste & Downloads) ----------
 
 /** Liste für die Oberfläche – ohne Schlüssel (nur ob einer gesetzt ist) */
 function dl_dienste_fuer_oberflaeche(): array

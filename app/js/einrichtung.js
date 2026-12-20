@@ -320,7 +320,7 @@ import { t, tn, locale } from './i18n.js';
     let html = '<div class="nutzerbox"><div class="av">' + esc(bn.uid) + '</div><div><b>' + t('{app} greift als „{name}“ ({uid}) zu, Gruppe „{gruppe}“ ({gid})', { app: esc(appName), name: esc(bn.name), uid: bn.uid, gruppe: esc(bn.gruppe), gid: bn.gid }) + '</b><span>' + herkunftText(bn) + '</span></div></div>';
     html += '<ul class="pruef">' + sys.ordner.map((o) => ordnerZeile(o, sys.hinweise)).join('') + '</ul>';
     html += '<label class="haken" style="margin:4px 0 18px"><input type="checkbox" id="ck-schreiben"' + (musikSchreiben ? ' checked' : '') + '> <span><b>' + t('{app} darf im Musikordner schreiben', { app: esc(appName) }) + '</b><br>'
-      + t('Für Tags, „Dateien aufräumen“, Download-Import und Papierkorb. Aus lassen, wenn du erst einmal nur hören willst – einschalten geht jederzeit unter Einstellungen → Bibliothek & Automatik.') + '</span></label>';
+      + t('Für Tags, „Dateien aufräumen“, Download-Import und Papierkorb. Aus lassen, wenn du erst einmal nur hören willst – einschalten geht jederzeit unter Einstellungen › Bibliothek.') + '</span></label>';
     html += '<h2>' + t('Werkzeuge') + '</h2><ul class="pruef">' + sys.werkzeuge.map((w) => '<li class="' + (w.ok ? 'ok' : 'warn') + '"><span class="pk">' + (w.ok ? '✓' : '!') + '</span><div class="pt"><strong>' + esc(w.name) + '</strong><div class="pfad">' + esc(w.text) + '</div></div></li>').join('') + '</ul>';
     html += '<div class="zweig unten">';
     if (sys.bereit) {

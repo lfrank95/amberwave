@@ -55,6 +55,8 @@ const EINSTELLUNGEN = [
     'usenet_aktiv'          => ['env' => 'USENET_AKTIV',          'standard' => '0',         'geheim' => false],
     // Darf Amberwave im Musikordner schreiben (Tags, Aufräumen, Download-Import, Papierkorb)? Neu eingerichtet: nur lesen
     'musik_schreiben'       => ['env' => 'MUSIK_SCHREIBEN',       'standard' => '0',         'geheim' => false],
+    // Metadaten-Editor: Änderungen beim Speichern gleich als Tags in die Dateien schreiben (nur mit musik_schreiben)
+    'tags_auto_schreiben'   => ['env' => 'TAGS_AUTO_SCHREIBEN',   'standard' => '1',         'geheim' => false],
     // Hinweis „neue Version verfügbar“ (fragt die Releases auf GitHub ab, installiert nichts)
     'update_hinweis'        => ['env' => 'UPDATE_HINWEIS',        'standard' => '1',         'geheim' => false],
     // Liedtexte: LRCLIB fragen, im Hintergrund holen, als .lrc neben die Datei schreiben ('aus'|'lrc', nur mit Schreibrecht)

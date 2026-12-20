@@ -66,6 +66,7 @@ feinschliffBeobachten();
 const verwaltung = () => import('./verwaltung.js');
 const einstellungen = () => import('./einstellungen.js');
 const vw = (name) => (ctx) => verwaltung().then((m) => m.verwaltungsAnsichten[name](ctx));
+const editor = (name) => (ctx) => import('./editor.js').then((m) => m[name](ctx));
 const dashboardAnsicht = (ctx) => import('./dashboard.js').then((m) => m.dashboardAnsicht(ctx));
 const einstellungenAnsicht = (ctx) => einstellungen().then((m) => m.einstellungenAnsicht(ctx));
 
@@ -503,6 +504,14 @@ class App {
 
   /** Zu einer Seite wechseln (ohne Neuladen – die Musik läuft weiter). */
   async navigieren(ziel, neuerEintrag = true, behalten = false) {
+    // Seite mit ungespeicherten Änderungen (Metadaten-Editor): erst fragen. Bei Zurück/Vor steht die Adresse schon auf dem Ziel –
+    // bleibt man, kommt die alte Adresse zurück.
+    if (this.wegPruefen && !behalten) {
+      const pruefen = this.wegPruefen;
+      const zurueck = this.gezeichnet;
+      if (!(await pruefen(ziel))) { if (!neuerEintrag && zurueck) history.pushState({ aw: (history.state?.aw || 0) + 1, bereich: this.bereich }, '', zurueck); return; }
+      if (this.wegPruefen === pruefen) this.wegPruefen = null;
+    }
     const vorher = location.pathname + location.search;
     this.leiseAbbruch?.abort();
     this.navNr = (this.navNr || 0) + 1;
@@ -676,6 +685,7 @@ class App {
       [/^\/profil$/, ({ app }) => app.umleiten('/einstellungen/konto')],
       [/^\/einstellungen$/, einstellungenAnsicht],
       [/^\/einstellungen\/([a-z]+)$/, einstellungenAnsicht],
+      [/^\/einstellungen\/([a-z]+)\/([a-z]+)$/, einstellungenAnsicht],
       [/^\/mehr$/, ansichten.mehr],
       [/^\/dashboard$/, dashboardAnsicht],
       [/^\/connect$/, connectAnsichten.uebersicht],
@@ -690,6 +700,8 @@ class App {
       [/^\/verwaltung\/bibliothek$/, vw('bibliothek')],
       [/^\/verwaltung\/liedtexte$/, vw('liedtexte')],
       [/^\/verwaltung\/abgleich\/(\d+)$/, vw('abgleich')],
+      [/^\/verwaltung\/album\/(\d+)(?:\/([a-z]+))?$/, editor('albumEditorAnsicht')],
+      [/^\/verwaltung\/kuenstler\/(\d+)(?:\/([a-z]+))?$/, editor('kuenstlerEditorAnsicht')],
       [/^\/verwaltung\/einstellungen$/, vw('einstellungen')],
       [/^\/verwaltung\/system$/, vw('system')],
       [/^\/verwaltung\/protokoll$/, vw('protokoll')],

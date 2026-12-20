@@ -12,6 +12,11 @@ on:
       - 'tests/editionen_test.php'
       - 'app/includes/liedtexte.php'
       - 'tests/liedtexte_test.php'
+      - 'app/includes/editor.php'
+      - 'app/includes/api_metadaten.php'
+      - 'app/includes/aufraeumen.php'
+      - 'app/includes/bibliothek.php'
+      - 'tests/editor_test.php'
       - '.github/workflows/editionen.yml'
   workflow_dispatch:
 
@@ -71,3 +76,5 @@ jobs:
         run: |
           python3 tests/lrclib_attrappe.py 8778 & sleep 1
           php tests/liedtexte_test.php
+      - name: Metadata editor (batch, lock, duplicates, merge, split, tags only)
+        run: php tests/editor_test.php

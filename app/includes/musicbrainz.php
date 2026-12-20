@@ -1793,6 +1793,10 @@ function mb_edition_uebernehmen(int $editionId, string $mbid, string $cover_modu
             }
         }
     }
+    // Von Hand gesetzte, aber nicht geschützte Felder hat der Abgleich eben überschrieben – sie gelten nicht mehr als „von Hand“
+    if (function_exists('hand_nach_abgleich')) {
+        hand_nach_abgleich($album_id, $editionId);
+    }
     return ['album_id' => $album_id, 'edition_id' => $editionId, 'log' => $log];
 }
 
@@ -1858,7 +1862,7 @@ function mb_kuenstler_uebernehmen(int $kid, ?string $mbid): array
     }
 
     // Aliase
-    db_tun('DELETE FROM kuenstler_aliase WHERE kuenstler_id = :k', ['k' => $kid]);
+    db_tun("DELETE FROM kuenstler_aliase WHERE kuenstler_id = :k AND typ <> 'manuell'", ['k' => $kid]); // von Hand eingetragene Schreibweisen bleiben
     foreach (array_slice($a['aliases'] ?? [], 0, 60) as $al) {
         if (trim((string) ($al['name'] ?? '')) === '') {
             continue;
@@ -1891,6 +1895,9 @@ function mb_kuenstler_uebernehmen(int $kid, ?string $mbid): array
         $log[] = tn((int) $n, 'Eine Bandmitgliedschaft übernommen.', '{n} Bandmitgliedschaften übernommen.');
     }
     $log[] = t('Künstlerdaten übernommen.');
+    if (function_exists('hand_nach_abgleich_kuenstler')) {
+        hand_nach_abgleich_kuenstler($kid);
+    }
     return ['log' => $log, 'urls' => array_values(array_filter(array_map(static fn($r) => ($r['target-type'] ?? '') === 'url' ? ['typ' => (string) ($r['type'] ?? ''), 'url' => (string) ($r['url']['resource'] ?? '')] : null, $a['relations'] ?? [])))];
 }
 

@@ -17,7 +17,7 @@ function musik_schreiben_erlaubt(): bool
 
 function musik_schreibschutz_text(): string
 {
-    return t('Der Musikordner steht auf „nur lesen“ – Amberwave verändert dort nichts. Schreiben erlauben unter Einstellungen → Bibliothek & Automatik → Musikordner.');
+    return t('Der Musikordner steht auf „nur lesen“ – Amberwave verändert dort nichts. Schreiben erlauben unter Einstellungen › Bibliothek › Musikordner.');
 }
 
 /** Liegt der Pfad im Musikordner? (auch noch nicht vorhandene Pfade – dann über den nächsten vorhandenen Elternordner) */

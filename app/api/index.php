@@ -1077,6 +1077,50 @@ $routen = [
     }],
     ['POST', '/admin/editionen/{id}/loeschen', fn($p) => api_admin_edition_loeschen(api_user(true), (int) $p['id'])],
     ['PUT', '/admin/editionen/{id}/tracks', fn($p) => api_admin_edition_tracks_speichern(api_user(true), (int) $p['id'])],
+    // Metadaten-Editor (beta.28): alles zu einer Edition, mehrere Titel auf einmal, Stand der Dateien, nur Tags schreiben
+    ['GET', '/admin/editionen/{id}/editor', function ($p) {
+        api_user(true);
+        require_once __DIR__ . '/../includes/editor.php';
+        return api_admin_edition_editor((int) $p['id']);
+    }],
+    ['PUT', '/admin/editionen/{id}/titel', function ($p) {
+        $u = api_user(true);
+        require_once __DIR__ . '/../includes/editor.php';
+        return api_admin_titel_stapel($u, (int) $p['id']);
+    }],
+    ['GET', '/admin/editionen/{id}/dateien', function ($p) {
+        api_user(true);
+        require_once __DIR__ . '/../includes/editor.php';
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+        return api_admin_edition_dateien((int) $p['id'], ($_GET['neu'] ?? '') === '1');
+    }],
+    ['POST', '/admin/editionen/{id}/tags-schreiben', function ($p) {
+        $u = api_user(true);
+        require_once __DIR__ . '/../includes/editor.php';
+        return api_admin_edition_tags_schreiben($u, (int) $p['id']);
+    }],
+    ['GET', '/admin/kuenstler/{id}/doppelte', function ($p) {
+        api_user(true);
+        require_once __DIR__ . '/../includes/editor.php';
+        return api_admin_kuenstler_doppelte((int) $p['id']);
+    }],
+    ['POST', '/admin/kuenstler/{id}/zusammenfuehren', function ($p) {
+        $u = api_user(true);
+        require_once __DIR__ . '/../includes/editor.php';
+        return api_admin_kuenstler_zusammenfuehren($u, (int) $p['id']);
+    }],
+    ['POST', '/admin/kuenstler/{id}/aufteilen', function ($p) {
+        $u = api_user(true);
+        require_once __DIR__ . '/../includes/editor.php';
+        return api_admin_kuenstler_aufteilen($u, (int) $p['id']);
+    }],
+    ['POST', '/admin/kuenstler/{id}/nicht-doppelt', function ($p) {
+        api_user(true);
+        require_once __DIR__ . '/../includes/editor.php';
+        return api_admin_kuenstler_nicht_doppelt((int) $p['id']);
+    }],
     ['GET', '/admin/tracks/{id}', function ($p) {
         api_user(true);
         return api_admin_track((int) $p['id']);

@@ -387,5 +387,11 @@
  "LRCLIB ist gerade überlastet – Amberwave fragt in {s} s wieder.": "LRCLIB is overloaded right now – Amberwave asks again in {s} s.",
  "LRCLIB ist nicht erreichbar: {f}": "LRCLIB can't be reached: {f}",
  "Unerwartete Antwort von LRCLIB (Status {s}).": "Unexpected answer from LRCLIB (status {s}).",
- "Ungültige Auswahl.": "Invalid selection."
+ "Ungültige Auswahl.": "Invalid selection.",
+ "Titel gehört nicht zu dieser Edition.": "Track does not belong to this edition.",
+ "Gleicher Name": "Same name",
+ "Fast gleich geschrieben": "Spelled almost the same",
+ "Mehrere Künstler in einem Namen": "Several artists in one name",
+ "Beide sind verschiedene Künstler bei MusicBrainz – Zusammenführen geht nur von Hand nach dem Lösen der Verknüpfung.": "These are two different artists on MusicBrainz – merging only works by hand after unlinking.",
+ "Zum Aufteilen braucht es mindestens zwei Namen.": "Splitting needs at least two names."
 }

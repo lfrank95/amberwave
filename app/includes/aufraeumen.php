@@ -618,6 +618,80 @@ function af_leere_ordner_weg(string $rel): void
 }
 
 /** Freigegebenen Plan einer Edition ausführen */
+/**
+ * Tags (und Cover) einer Datei aus dem Plan schreiben – alte Tags als JSON in den Papierkorb, Datenbank nachziehen.
+ * Liefert die Protokollzeile, wirft bei Fehlern.
+ */
+function af_datei_taggen(int $editionId, array $d, array $soll, ?string $cover, string $wurzel): string
+{
+    $abs = $wurzel . '/' . $d['von'];
+    if (!is_file($abs)) {
+        throw new RuntimeException(t('Datei fehlt'));
+    }
+    $r = datei_tags_schreiben($abs, $soll, $cover);
+    af_datei_rechte($abs);
+    // alte Tags sichern (zum Nachsehen/Zurückholen)
+    $sicher = AF_PAPIERKORB . '/' . date('Y-m-d') . '/_alte-tags/' . $d['von'] . '.json';
+    af_ordner_anlegen(dirname($wurzel . '/' . $sicher));
+    @file_put_contents($wurzel . '/' . $sicher, json_encode($r['alt'], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+    af_datei_rechte($wurzel . '/' . $sicher);
+    af_protokoll($editionId, 'tags', $d['von'], $sicher, ($r['art'] === 'kopf' ? t('nur Kopf geschrieben') : t('Datei neu zusammengesetzt')) . ($cover ? t(', mit Cover') : ''));
+    clearstatcache(true, $abs);
+    $info = datei_lesen($abs);
+    db_tun('UPDATE dateien SET mtime = :m, groesse = :g, tags_json = :t, bild_eingebettet = :b WHERE id = :id', [
+        'm' => filemtime($abs), 'g' => filesize($abs), 't' => json_encode($info['tags'] ?? [], JSON_UNESCAPED_UNICODE),
+        'b' => !empty($info['hat_bild']) ? 1 : 0, 'id' => $d['datei_id']]);
+    db_tun('UPDATE fingerabdruecke SET datei_mtime = :m WHERE datei_id = :id', ['m' => filemtime($abs), 'id' => $d['datei_id']]);
+    return '✓ Tags' . ($cover ? ' + Cover' : '') . ': ' . basename($d['von']);
+}
+
+/**
+ * Nur Tags und Cover einer Edition schreiben – ohne Umbenennen und Müll (Metadaten-Editor). Frischer Plan als Grundlage;
+ * Dateien, die gerade gespielt werden (Schonzeit), bleiben diesmal aus. Danach ist die Vorschau neu gerechnet.
+ */
+function af_nur_tags(int $editionId): array
+{
+    $test = af_schreibtest();
+    if (!$test['ok']) {
+        throw new RuntimeException($test['meldung']);
+    }
+    $plan = af_plan_erstellen($editionId);
+    $e = db_zeile('SELECT * FROM editionen WHERE id = :id', ['id' => $editionId]);
+    $wurzel = af_wurzel();
+    $soll = tags_fuer_edition($editionId);
+    $cover = af_cover($e);
+    $zuTun = array_values(array_filter($plan['dateien'] ?? [], static fn($d) => $d['tags'] || $d['cover']));
+    $ids = array_map(static fn($d) => (int) $d['datei_id'], $zuTun) ?: [0];
+    $trackVon = [];
+    $gespielt = [];
+    $schon = max(0, (int) (konfig()['aufraeumen']['schonzeit_min'] ?? 0));
+    foreach (db_alle('SELECT id, track_id, (zuletzt_gespielt > NOW() - INTERVAL ' . $schon . ' MINUTE) AS frisch FROM dateien WHERE id IN (' . implode(',', $ids) . ')') as $z) {
+        $trackVon[(int) $z['id']] = (int) $z['track_id'];
+        if ($schon > 0 && (int) $z['frisch'] === 1) {
+            $gespielt[(int) $z['id']] = true;
+        }
+    }
+    $log = [];
+    $n = 0;
+    $fehler = 0;
+    $spaeter = 0;
+    foreach ($zuTun as $d) {
+        if (isset($gespielt[(int) $d['datei_id']])) {
+            $spaeter++;
+            continue;
+        }
+        try {
+            $log[] = af_datei_taggen($editionId, $d, $soll[$trackVon[$d['datei_id']] ?? 0] ?? [], $cover, $wurzel);
+            $n++;
+        } catch (Throwable $ex) {
+            $log[] = '✗ ' . basename($d['von']) . ': ' . $ex->getMessage();
+            $fehler++;
+        }
+    }
+    af_plan_erstellen($editionId);
+    return ['geschrieben' => $n, 'fehler' => $fehler, 'spaeter' => $spaeter, 'log' => $log];
+}
+
 function af_ausfuehren(int $editionId): array
 {
     $p = db_zeile('SELECT * FROM aufraeum_plaene WHERE edition_id = :e', ['e' => $editionId]);
@@ -690,28 +764,8 @@ function af_ausfuehren(int $editionId): array
         if (!$d['tags'] && !$d['cover']) {
             continue;
         }
-        $abs = $wurzel . '/' . $d['von'];
-        if (!is_file($abs)) {
-            $log[] = '✗ ' . $d['von'] . ': ' . t('Datei fehlt');
-            $fehler++;
-            continue;
-        }
         try {
-            $r = datei_tags_schreiben($abs, $soll[$trackVon[$d['datei_id']] ?? 0] ?? [], $cover);
-            af_datei_rechte($abs);
-            // alte Tags sichern (zum Nachsehen/Zurückholen)
-            $sicher = AF_PAPIERKORB . '/' . date('Y-m-d') . '/_alte-tags/' . $d['von'] . '.json';
-            af_ordner_anlegen(dirname($wurzel . '/' . $sicher));
-            @file_put_contents($wurzel . '/' . $sicher, json_encode($r['alt'], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
-            af_datei_rechte($wurzel . '/' . $sicher);
-            af_protokoll($editionId, 'tags', $d['von'], $sicher, ($r['art'] === 'kopf' ? t('nur Kopf geschrieben') : t('Datei neu zusammengesetzt')) . ($cover ? t(', mit Cover') : ''));
-            $log[] = '✓ Tags' . ($cover ? ' + Cover' : '') . ': ' . basename($d['von']);
-            clearstatcache(true, $abs);
-            $info = datei_lesen($abs);
-            db_tun('UPDATE dateien SET mtime = :m, groesse = :g, tags_json = :t, bild_eingebettet = :b WHERE id = :id', [
-                'm' => filemtime($abs), 'g' => filesize($abs), 't' => json_encode($info['tags'] ?? [], JSON_UNESCAPED_UNICODE),
-                'b' => !empty($info['hat_bild']) ? 1 : 0, 'id' => $d['datei_id']]);
-            db_tun('UPDATE fingerabdruecke SET datei_mtime = :m WHERE datei_id = :id', ['m' => filemtime($abs), 'id' => $d['datei_id']]);
+            $log[] = af_datei_taggen($editionId, $d, $soll[$trackVon[$d['datei_id']] ?? 0] ?? [], $cover, $wurzel);
         } catch (Throwable $ex) {
             $log[] = '✗ ' . basename($d['von']) . ': ' . $ex->getMessage();
             $fehler++;

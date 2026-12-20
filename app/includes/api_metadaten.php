@@ -154,7 +154,9 @@ function api_admin_album_bearbeiten(int $id): array
         'zusatz' => $a['zusatz_typen'] !== '' ? explode(',', $a['zusatz_typen']) : [], 'jahr' => $a['erstjahr'] !== null ? (int) $a['erstjahr'] : null,
         'beschreibung' => (string) $a['beschreibung'], 'beschreibung_quelle' => $a['beschreibung_quelle'], 'genres' => $genres, 'quelle' => $a['quelle'],
         'gesperrt' => gesperrte_felder($a['gesperrte_felder']), 'edition_wahl_id' => $a['edition_wahl_id'] !== null ? (int) $a['edition_wahl_id'] : null,
-        'editionen' => $editionen,
+        'editionen' => $editionen, 'hand' => gesperrte_felder($a['hand_felder'] ?? ''), 'einzeln' => (bool) ($a['editionen_einzeln'] ?? false),
+        'genres_hand' => (bool) db_wert("SELECT 1 FROM album_genres WHERE album_id = :a AND quelle = 'manuell' LIMIT 1", ['a' => $id]),
+        'schreiben' => ['musik' => einstellung('musik_schreiben') === '1', 'auto' => einstellung('tags_auto_schreiben') !== '0'],
     ];
 }
 
@@ -182,6 +184,13 @@ function api_admin_album_speichern(array $admin, int $id): array
     }
     $sperren = sperren_eingabe(ALBUM_FELDER_SPERRBAR) ?? $a['gesperrte_felder'];
     $beschreibung = api_wert('beschreibung', $a['beschreibung']);
+    $hand = [];
+    foreach (['titel' => [$titel, $a['titel']], 'typ' => [$typ, $a['typ']], 'jahr' => [(string) $jahr, (string) $a['erstjahr']], 'zusatz' => [$zusatz, $a['zusatz_typen']],
+        'beschreibung' => [trim((string) $beschreibung), trim((string) $a['beschreibung'])]] as $f => [$neu, $alt]) {
+        if ((string) $neu !== (string) $alt) {
+            $hand[] = $f;
+        }
+    }
     db_tun('UPDATE alben SET titel = :t, typ = :ty, zusatz_typen = :z, erstjahr = :j, beschreibung = :b, beschreibung_quelle = :bq, beschreibung_maschinell = :bm, gesperrte_felder = :g WHERE id = :id', [
         't' => mb_substr($titel, 0, 500), 'ty' => $typ, 'z' => $zusatz, 'j' => $jahr,
         'b' => $beschreibung !== null && trim((string) $beschreibung) !== '' ? mb_substr((string) $beschreibung, 0, 20000) : null,
@@ -190,7 +199,9 @@ function api_admin_album_speichern(array $admin, int $id): array
         'g' => $sperren, 'id' => $id,
     ]);
     $genres = api_wert('genres');
-    if (is_array($genres)) {
+    $genresAlt = array_column(db_alle('SELECT g.name FROM album_genres ag JOIN genres g ON g.id = ag.genre_id WHERE ag.album_id = :a', ['a' => $id]), 'name');
+    if (is_array($genres) && array_map('mb_strtolower', array_map('trim', $genres)) != array_map('mb_strtolower', $genresAlt)) {
+        $hand[] = 'genres';
         db_tun('DELETE FROM album_genres WHERE album_id = :a', ['a' => $id]);
         foreach (array_slice($genres, 0, 20) as $g) {
             $g = trim((string) $g);
@@ -202,8 +213,12 @@ function api_admin_album_speichern(array $admin, int $id): array
     // Albumkünstler neu setzen: Liste von Namen (+ Verbindungswort)
     $k = api_wert('kuenstler');
     if (is_array($k) && $k && ($c = credit_aus_eingabe($k))) {
+        if ($c !== (int) $a['credit_id']) {
+            $hand[] = 'kuenstler';
+        }
         db_tun('UPDATE alben SET credit_id = :c WHERE id = :a', ['c' => $c, 'a' => $id]);
     }
+    hand_merken('alben', $id, $hand);
     if ($a['quelle'] === 'tags') {
         db_tun("UPDATE alben SET quelle = 'manuell' WHERE id = :a", ['a' => $id]); // vom Scan nicht mehr überschreiben
     }
@@ -241,6 +256,7 @@ function api_admin_edition(int $id): array
             db_alle('SELECT COALESCE(l.name, \'\') AS name, el.katalognummer FROM edition_labels el LEFT JOIN labels l ON l.id = el.label_id WHERE el.edition_id = :e ORDER BY el.id', ['e' => $id])),
         'angezeigt' => (int) $e['id'] === (int) $a['anzeige_edition_id'], 'editionen_im_album' => (int) db_wert('SELECT COUNT(*) FROM editionen WHERE album_id = :a', ['a' => $e['album_id']]),
         'cover' => bild_url('cover', $e['cover_datei'], 300), 'cover_quelle' => $e['cover_quelle'], 'gesperrt' => gesperrte_felder($e['gesperrte_felder']),
+        'hand' => gesperrte_felder($e['hand_felder'] ?? ''),
         'medien' => count(array_unique(array_map(static fn($t) => (int) $t['disc'], $mit_datei))) ?: 1,
         'tracks' => array_map(static fn($t) => ['id' => (int) $t['id'], 'disc' => (int) $t['disc'], 'pos' => (int) $t['pos'], 'titel' => $t['titel'],
             'laenge_ms' => (int) ($t['datei_ms'] ?? $t['laenge_ms'] ?? 0), 'datei' => $t['datei'] !== null ? basename((string) $t['datei']) : null], $tracks),
@@ -259,6 +275,14 @@ function api_admin_edition_speichern(array $admin, int $id): array
     if ($datum === null) {
         throw new ApiFehler(t('Datum bitte als TT.MM.JJJJ, MM.JJJJ oder JJJJ angeben.'));
     }
+    $hand = [];
+    foreach (['titel' => [$titel, $e['titel']], 'datum' => [$datum, $e['datum']], 'land' => [strtoupper(trim((string) api_wert('land', $e['land']))), $e['land']],
+        'kommentar' => [trim((string) api_wert('kommentar', $e['kommentar'])), $e['kommentar']], 'barcode' => [preg_replace('/[^0-9A-Za-z]/', '', (string) api_wert('barcode', $e['barcode'])), $e['barcode']],
+        'format' => [trim((string) api_wert('format', $e['format_text'])), $e['format_text']]] as $f => [$neu, $alt]) {
+        if ((string) $neu !== (string) $alt) {
+            $hand[] = $f;
+        }
+    }
     db_tun('UPDATE editionen SET titel = :t, datum = :d, jahr = :j, land = :l, kommentar = :k, barcode = :b, format_text = :f, gesperrte_felder = :g WHERE id = :id', [
         't' => mb_substr($titel, 0, 500), 'd' => $datum, 'j' => $datum !== '' ? (int) substr($datum, 0, 4) : null,
         'l' => mb_substr(strtoupper(trim((string) api_wert('land', $e['land']))), 0, 10), 'k' => mb_substr(trim((string) api_wert('kommentar', $e['kommentar'])), 0, 255),
@@ -269,6 +293,7 @@ function api_admin_edition_speichern(array $admin, int $id): array
     // Labels und Katalognummern (nur wenn mitgeschickt): ersetzen die bisherigen
     $labels = api_wert('labels');
     if (is_array($labels)) {
+        $hand[] = 'labels';
         db_tun('DELETE FROM edition_labels WHERE edition_id = :e', ['e' => $id]);
         foreach (array_slice($labels, 0, 12) as $l) {
             $name = trim((string) ($l['name'] ?? ''));
@@ -279,6 +304,7 @@ function api_admin_edition_speichern(array $admin, int $id): array
             db_tun('INSERT INTO edition_labels (edition_id, label_id, katalognummer) VALUES (:e, :l, :k)', ['e' => $id, 'l' => label_holen($name), 'k' => $kat]);
         }
     }
+    hand_merken('editionen', $id, $hand);
     log_sicherheitsereignis((int) $admin['id'], 'edition_bearbeitet', '#' . $id);
     return api_admin_edition($id);
 }
@@ -575,6 +601,9 @@ function api_admin_kuenstler_bearbeiten(int $id): array
         'land' => $k['land'], 'beginn' => $k['beginn'], 'ende' => $k['ende'], 'bio' => (string) $k['bio'], 'bio_quelle' => $k['bio_quelle'],
         'bio_maschinell' => (bool) $k['bio_maschinell'], 'bild' => bild_url('kuenstler', $k['bild_datei'], 300), 'quelle' => $k['quelle'],
         'gesperrt' => gesperrte_felder($k['gesperrte_felder']), 'abgleich_am' => iso($k['mb_abgleich_am']),
+        'hand' => gesperrte_felder($k['hand_felder'] ?? ''),
+        'aliase' => array_column(db_alle("SELECT name FROM kuenstler_aliase WHERE kuenstler_id = :k AND typ = 'manuell' ORDER BY name", ['k' => $id]), 'name'),
+        'aliase_mb' => array_column(db_alle("SELECT name FROM kuenstler_aliase WHERE kuenstler_id = :k AND typ <> 'manuell' ORDER BY primaer DESC, name LIMIT 30", ['k' => $id]), 'name'),
     ];
 }
 
@@ -599,6 +628,14 @@ function api_admin_kuenstler_speichern(array $admin, int $id): array
     }
     $bio = api_wert('bio', $k['bio']);
     $bio_neu = (string) $bio !== (string) $k['bio'];
+    $hand = $bio_neu ? ['bio'] : [];
+    foreach (['name' => [$name, $k['name']], 'sortname' => [trim((string) api_wert('sortname', $k['sortname'])), $k['sortname']], 'typ' => [(string) $typ, (string) $k['typ']],
+        'unterscheidung' => [trim((string) api_wert('unterscheidung', $k['unterscheidung'])), $k['unterscheidung']], 'land' => [strtoupper(trim((string) api_wert('land', $k['land']))), $k['land']],
+        'beginn' => [$beginn, $k['beginn']], 'ende' => [$ende, $k['ende']]] as $f => [$neu, $alt]) {
+        if ((string) $neu !== (string) $alt) {
+            $hand[] = $f;
+        }
+    }
     db_tun('UPDATE kuenstler SET name = :n, name_norm = :nn, sortname = :s, typ = :t, unterscheidung = :u, land = :l, beginn = :b, ende = :e,
             bio = :bio, bio_quelle = :bq, bio_maschinell = :bm, gesperrte_felder = :g, quelle = IF(quelle = \'tags\', \'manuell\', quelle) WHERE id = :id', [
         'n' => mb_substr($name, 0, 500), 'nn' => name_norm($name) ?: mb_strtolower($name), 's' => mb_substr(($sn = trim((string) api_wert('sortname', $k['sortname']))) !== '' && !($sn === $k['sortname'] && $name !== $k['name']) ? $sn : sortname_aus($name), 0, 500),
@@ -607,6 +644,15 @@ function api_admin_kuenstler_speichern(array $admin, int $id): array
         'bio' => trim((string) $bio) !== '' ? mb_substr((string) $bio, 0, 20000) : null, 'bq' => $bio_neu ? 'manuell' : $k['bio_quelle'], 'bm' => $bio_neu ? 0 : (int) $k['bio_maschinell'],
         'g' => sperren_eingabe(KUENSTLER_FELDER_SPERRBAR) ?? $k['gesperrte_felder'], 'id' => $id,
     ]);
+    hand_merken('kuenstler', $id, $hand);
+    // Andere Schreibweisen von Hand: beim Einlesen landen Titel mit diesen Namen hier (kuenstler_holen)
+    $aliase = api_wert('aliase');
+    if (is_array($aliase)) {
+        db_tun("DELETE FROM kuenstler_aliase WHERE kuenstler_id = :k AND typ = 'manuell'", ['k' => $id]);
+        foreach (array_slice(array_unique(array_filter(array_map(static fn($x) => trim((string) $x), $aliase), 'strlen')), 0, 30) as $al) {
+            db_tun("INSERT INTO kuenstler_aliase (kuenstler_id, name, typ) VALUES (:k, :n, 'manuell')", ['k' => $id, 'n' => mb_substr($al, 0, 500)]);
+        }
+    }
     log_sicherheitsereignis((int) $admin['id'], 'kuenstler_bearbeitet', '#' . $id);
     return api_admin_kuenstler_bearbeiten($id);
 }
@@ -813,50 +859,73 @@ function track_suchtext(string $titel, ?int $credit): string
 
 function api_admin_track_speichern(array $admin, int $id): array
 {
+    $e = [];
+    foreach (['titel', 'pos', 'disc', 'wie_album', 'kuenstler', 'gesperrt', 'explizit'] as $f) {
+        if (($w = api_wert($f, null)) !== null) {
+            $e[$f] = $w;
+        }
+    }
+    $geaendert = track_aendern($id, $e);
+    log_sicherheitsereignis((int) $admin['id'], 'titel_bearbeitet', '#' . $id . ($geaendert ? ' ' . implode(',', $geaendert) : ''));
+    return api_admin_track($id);
+}
+
+/**
+ * Einen Titel ändern. $e: titel, pos, disc, wie_album, kuenstler [{name, verbindung, id?}], explizit ('auto'|0|1|2),
+ * gesperrt [felder] (fehlt es, wird Geändertes automatisch geschützt). Liefert die geänderten Felder.
+ * $nummernPruefen = false, wenn der Aufrufer die Nummern der ganzen Edition schon geprüft hat (Stapel).
+ */
+function track_aendern(int $id, array $e, bool $nummernPruefen = true): array
+{
     $t = track_laden($id);
     $geaendert = [];
-    $titel = trim((string) api_wert('titel', $t['titel']));
+    $titel = trim((string) ($e['titel'] ?? $t['titel']));
     if ($titel === '') {
         throw new ApiFehler(t('Der Titel darf nicht leer sein.'));
     }
     if ($titel !== $t['titel']) {
         $geaendert[] = 'titel';
     }
-    $pos = (int) api_wert('pos', $t['pos']);
+    $pos = (int) ($e['pos'] ?? $t['pos']);
     if ($pos < 1 || $pos > 999) {
         throw new ApiFehler(t('Die Titelnummer muss zwischen 1 und 999 liegen.'));
     }
-    $disc = (int) api_wert('disc', $t['disc']);
+    $disc = (int) ($e['disc'] ?? $t['disc']);
     if ($disc < 1 || $disc > 99) {
         throw new ApiFehler(t('Die CD-Nummer muss zwischen 1 und 99 liegen.'));
     }
     if ($pos !== (int) $t['pos'] || $disc !== (int) $t['disc']) {
         $geaendert[] = 'nummer';
-        track_nummern_pruefen((int) $t['edition_id'], [$id => [$disc, $pos]]);
+        if ($nummernPruefen) {
+            track_nummern_pruefen((int) $t['edition_id'], [$id => [$disc, $pos]]);
+        }
     }
     $credit = $t['credit_id'] !== null ? (int) $t['credit_id'] : null;
     $album_credit = (int) ($t['ed_credit'] ?: $t['album_credit']);
-    if (api_wert('wie_album')) {
+    if (!empty($e['wie_album'])) {
         if ($credit !== $album_credit) {
             $credit = $album_credit;
             $geaendert[] = 'kuenstler';
         }
-    } elseif (is_array($k = api_wert('kuenstler')) && $k) {
-        $neu = credit_aus_eingabe($k);
+    } elseif (isset($e['kuenstler']) && is_array($e['kuenstler']) && $e['kuenstler']) {
+        $neu = credit_aus_eingabe($e['kuenstler']);
         if ($neu && $neu !== $credit) {
             $credit = $neu;
             $geaendert[] = 'kuenstler';
         }
     }
-    $gesperrt = sperren_eingabe(TRACK_FELDER_SPERRBAR);
-    $liste = $gesperrt !== null ? array_filter(explode(',', $gesperrt), 'strlen') : gesperrte_felder($t['gesperrte_felder'] ?? '');
-    $liste = array_values(array_unique(array_merge($liste, $geaendert)));
+    if (isset($e['gesperrt']) && is_array($e['gesperrt'])) {
+        $liste = array_values(array_intersect(TRACK_FELDER_SPERRBAR, array_map('strval', $e['gesperrt'])));
+    } else {
+        $liste = array_values(array_unique(array_merge(gesperrte_felder($t['gesperrte_felder'] ?? ''), array_intersect($geaendert, TRACK_FELDER_SPERRBAR))));
+    }
     $dt = $disc !== (int) $t['disc'] ? datentraeger_fuer((int) $t['edition_id'], $disc) : (int) $t['datentraeger_id'];
-    db_tun('UPDATE tracks SET titel = :t, nummer = IF(pos = :p2, nummer, :n), pos = :p, datentraeger_id = :d, credit_id = :c, suchtext = :s, gesperrte_felder = :g WHERE id = :id', [
-        't' => mb_substr($titel, 0, 500), 'p' => $pos, 'p2' => $pos, 'n' => (string) $pos, 'd' => $dt, 'c' => $credit, 's' => track_suchtext($titel, $credit), 'g' => implode(',', $liste), 'id' => $id,
+    db_tun('UPDATE tracks SET titel = :t, nummer = IF(pos = :p2 AND datentraeger_id = :d2, nummer, :n), pos = :p, datentraeger_id = :d, credit_id = :c, suchtext = :s, gesperrte_felder = :g WHERE id = :id', [
+        't' => mb_substr($titel, 0, 500), 'p' => $pos, 'p2' => $pos, 'd2' => $dt, 'n' => (string) $pos, 'd' => $dt, 'c' => $credit,
+        's' => track_suchtext($titel, $credit), 'g' => implode(',', $liste), 'id' => $id,
     ]);
     // Kennzeichnung „explizit“: 'auto' = wieder automatisch (Datei-Tag/Deezer), sonst 0/1/2 von Hand (geht allem vor)
-    $ex = api_wert('explizit', null);
+    $ex = $e['explizit'] ?? null;
     if ($ex !== null) {
         if ($ex === 'auto') {
             if ($t['explizit_quelle'] === 'hand') {
@@ -869,9 +938,11 @@ function api_admin_track_speichern(array $admin, int $id): array
         }
         edition_kennzahlen((int) $t['edition_id']);
     }
+    if ($geaendert) {
+        hand_merken('tracks', $id, $geaendert);
+    }
     datentraeger_leere_entfernen((int) $t['edition_id']);
-    log_sicherheitsereignis((int) $admin['id'], 'titel_bearbeitet', '#' . $id . ($geaendert ? ' ' . implode(',', $geaendert) : ''));
-    return api_admin_track($id);
+    return $geaendert;
 }
 
 /** Titelliste einer Edition auf einmal: [{id, titel, pos, disc}] – Geändertes wird automatisch geschützt */

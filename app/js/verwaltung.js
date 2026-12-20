@@ -221,8 +221,8 @@ function downloadsPanel(app, box, signal, sichtbar, zaehler) {
     const html = `<div class="dl">
       <div class="dl-kopf"><h2 style="font-size:1.15rem;margin:0">Downloads</h2>
         <span class="hinweis">${h(anbieterText(s))} · ${h(t('→ Musikordner/{ziel}', { ziel: s.ziel }))}${s.einsortieren ? t(' → nach Abgleich einsortiert') : ''}</span></div>
-      ${fehltWas ? `<p class="hinweis" style="margin:0;color:var(--accent-text)">${t('Noch nicht eingerichtet: {was} – unter <a href="/einstellungen/downloads" data-link>Einstellungen → Downloads</a>.', { was: [!s.prowlarr ? t('ein Suchanbieter (Prowlarr oder Newznab)') : '', !s.sab ? t('ein Downloadclient (SABnzbd)') : ''].filter(Boolean).join(t(' und ')) })}</p>` : ''}
-      ${(() => { const pr = Object.values(s.pruefung?.pruefungen || {}).filter((x) => x.ok === false); return pr.length ? `<div class="dl-pruefung"><b>${t('Einrichtung prüfen:')}</b><ul>${pr.map((x) => `<li>${h(x.text)}${x.tipp ? `<small>${h(x.tipp)}</small>` : ''}</li>`).join('')}</ul><small>${t('Mit „Alles prüfen“ unter <a href="/einstellungen/downloads" data-link>Einstellungen → Downloads</a> werden auch alle Suchanbieter und Downloadclients geprüft.')}</small></div>` : ''; })()}
+      ${fehltWas ? `<p class="hinweis" style="margin:0;color:var(--accent-text)">${t('Noch nicht eingerichtet: {was} – unter <a href="/einstellungen/downloads" data-link>Einstellungen › Dienste & Downloads</a>.', { was: [!s.prowlarr ? t('ein Suchanbieter (Prowlarr oder Newznab)') : '', !s.sab ? t('ein Downloadclient (SABnzbd)') : ''].filter(Boolean).join(t(' und ')) })}</p>` : ''}
+      ${(() => { const pr = Object.values(s.pruefung?.pruefungen || {}).filter((x) => x.ok === false); return pr.length ? `<div class="dl-pruefung"><b>${t('Einrichtung prüfen:')}</b><ul>${pr.map((x) => `<li>${h(x.text)}${x.tipp ? `<small>${h(x.tipp)}</small>` : ''}</li>`).join('')}</ul><small>${t('Mit „Alles prüfen“ unter <a href="/einstellungen/downloads" data-link>Einstellungen › Dienste & Downloads</a> werden auch alle Suchanbieter und Downloadclients geprüft.')}</small></div>` : ''; })()}
       ${app.ich.admin && !app.ich.admin.musik_schreiben ? `<p class="hinweis" style="margin:0;color:var(--accent-text)">${t('Der Musikordner steht auf „nur lesen“: Downloads werden geladen, aber erst übernommen, wenn du unter <a href="/einstellungen/bibliothek" data-link>Einstellungen → Bibliothek &amp; Automatik</a> das Schreiben erlaubst.')}</p>` : ''}
       ${s.fehler ? `<p class="hinweis" style="margin:0;color:var(--danger)">${h(s.fehler)}</p>` : ''}
       ${s.konflikt ? `<p class="hinweis" style="margin:0;color:var(--danger)">${t('<b>Importe angehalten,</b> bis das korrigiert ist: nichts wird importiert, nichts gelöscht, der Musikordner wird komplett eingelesen.')}</p>` : ''}
@@ -369,7 +369,7 @@ function klangPanel(app, box, signal) {
       <div><h2 style="font-size:1.15rem;margin-bottom:4px">${t('Klanganalyse')}</h2>
         <p class="hinweis" style="margin:0">${t('Hört sich jeden Titel einmal an und merkt sich, wie er klingt – für das <b>Klangradio</b> („klingt ähnlich“, im Titelmenü) und als zusätzliches Signal im Radio. Läuft im Hintergrund mit niedriger Priorität.')}</p></div>
       ${!st.bereit ? `<p class="hinweis" style="margin:0;color:var(--danger)">${t('<b>Python mit numpy fehlt im Container.</b> Bitte das Image neu bauen (ab v0.1.106 enthalten) – bis dahin ruht die Analyse.')}</p>` : ''}
-      ${!st.aktiv ? `<p class="hinweis" style="margin:0;color:var(--accent-text)">${t('Ausgeschaltet (Einstellungen → Bibliothek & Automatik).')}</p>` : ''}
+      ${!st.aktiv ? `<p class="hinweis" style="margin:0;color:var(--accent-text)">${t('Ausgeschaltet (Einstellungen › Bibliothek).')}</p>` : ''}
       <p class="hinweis" style="margin:0"><b>${t('Verfahren:')}</b> ${h(verfahren)}</p>
       ${st.modell ? `<p class="hinweis" style="margin:0"><b>${t('Stil-Erkennung:')}</b> ${st.stile ? t('an ({a} von {g} Titeln) – verfeinert Genre-Familien und Radio', { a: zahl(st.stile_fertig), g: zahl(st.gesamt) }) : t('noch nicht installiert – „Stil-Erkennung nachinstallieren“ lädt den Stil-Kopf (400 Discogs-Stile).')}</p>` : ''}
       <div><div class="fortschritt" style="margin:0 0 6px"><i style="width:${Math.max(prozent ? 3 : 0, prozent)}%"></i></div>
@@ -576,11 +576,11 @@ function aktivitaetKarte(w) {
 export const verwaltungsAnsichten = {
   /** Liedtexte: prüfen, fehlende suchen, bearbeiten (liegt in liedtext.js) */
   liedtexte: (ctx) => import('./liedtext.js').then((m) => m.liedtextVerwaltung(ctx, tabs)),
-  /** Downloads als eigene Seite (Hauptmenü, wenn unter Einstellungen → Downloads eingeschaltet) */
+  /** Downloads als eigene Seite (Hauptmenü, wenn unter Einstellungen › Dienste & Downloads eingeschaltet) */
   async downloads({ app, ziel, signal }) {
     if (!app.ich.admin?.usenet) {
       ziel.innerHTML = kopf('Downloads') + `<div class="glass-panel" style="padding:22px"><p style="margin:0 0 12px">${t('Usenet-Downloads sind ausgeschaltet.')}</p>
-        <p class="hinweis" style="margin:0 0 16px">${t('Einschalten unter Einstellungen → Downloads. Dort richtest du auch Indexer und SABnzbd ein.')}</p>
+        <p class="hinweis" style="margin:0 0 16px">${t('Einschalten unter Einstellungen › Dienste & Downloads. Dort richtest du auch Indexer und SABnzbd ein.')}</p>
         <a class="btn" href="/einstellungen/downloads" data-link>${t('Zu den Einstellungen')}</a></div>`;
       return;
     }
@@ -967,7 +967,7 @@ export const verwaltungsAnsichten = {
           <div class="zeilen-knoepfe"><button type="button" class="btn" data-start="neu">${icon('verlauf', 18)}<span>${t('Neues einlesen')}</span></button>
           <button type="button" class="btn btn-zweit" data-start="voll">${t('Alles neu lesen')}</button></div>
           ${l ? `<p class="hinweis" style="margin:14px 0 0">${t('Zuletzt: {status} · {zeit} · {n} Dateien, {neu} neu, {g} geändert, {e} entfernt{f}', { status: scanStatusText(l), zeit: datumZeit(l.beendet || l.gestartet), n: zahl(l.gesamt), neu: zahl(l.neu), g: zahl(l.geaendert), e: zahl(l.entfernt), f: l.fehler ? `, <span style="color:var(--danger)">${tn(l.fehler, '1 Fehler', '{n} Fehler')}</span>` : '' })}</p>` : ''}
-          ${s.auto_stunden ? `<p class="quelle-hinweis">${tn(s.auto_stunden, 'Automatisch jede Stunde.', 'Automatisch alle {n} Stunden.')}</p>` : `<p class="quelle-hinweis">${t('Automatisches Einlesen: Einstellungen → Bibliothek & Automatik.')}</p>`}`}
+          ${s.auto_stunden ? `<p class="quelle-hinweis">${tn(s.auto_stunden, 'Automatisch jede Stunde.', 'Automatisch alle {n} Stunden.')}</p>` : `<p class="quelle-hinweis">${t('Automatisches Einlesen: Einstellungen › Bibliothek.')}</p>`}`}
         ${!s.laufend && s.kein_zugriff ? `<div class="glass-panel" style="margin-top:14px;padding:12px 14px;border-color:rgba(255,107,107,.45)">
           ${t('<b>{n} Ordner/Dateien ohne Leserecht</b> – sie wurden übersprungen, bereits Eingelesenes davon bleibt erhalten.', { n: s.kein_zugriff })}
           <p class="hinweis" style="margin:6px 0 0;font-size:.85rem">${t('Die App liest als Benutzer {benutzer}. Abhilfe: in der .env <code>PUID=99</code> und <code>PGID=100</code> (wie Lidarr) und den Stack mit dem neuen Startbefehl neu starten – oder auf Unraid „Tools → New Permissions“ für die Musik-Freigabe. Liste unten unter „Fehler beim letzten Lauf“.', { benutzer: h(s.benutzer || '?') })}</p></div>` : ''}
@@ -1239,7 +1239,7 @@ export const verwaltungsAnsichten = {
       }
       if (e.target.closest('[data-detail-bearbeiten]') && detailId) {
         const id = detailId;
-        albumBearbeiten(app, id, async () => { await albenLaden(false, true); if (detailId === id) detailOeffnen(id); });
+        app.navigieren(`/verwaltung/album/${id}`);
       }
     });
     ziel.addEventListener('keydown', (e) => { if (e.key === 'Escape' && detailId !== null && !document.querySelector('dialog[open]')) detailSchliessen(); }, { signal });
@@ -1506,7 +1506,7 @@ export const verwaltungsAnsichten = {
 };
 
 // ---------------------------------------------------------------------------------------------
-// Raumklang – Räume (Impulsantworten): Voxengo laden, eigene hochladen (Einstellungen → Räume)
+// Raumklang – Räume (Impulsantworten): Voxengo laden, eigene hochladen (Einstellungen › Wiedergabe & Klang › Räume)
 export function raeumePanel(raeume, signal) {
     // ---- Raumklang: Impulsantworten ----
     const raeumeZeichnen = (r, meldung = '') => {
@@ -2712,9 +2712,16 @@ export function tunnelEinrichten(box, signal) {
 export function editionMenue(app, anker, e, nachher, vorher = () => {}) {
   const los = (fn) => () => { vorher(); fn(); };
   const eintraege = [
-    { text: t('Edition bearbeiten …'), icon: 'bearbeiten', aktion: los(() => editionBearbeiten(app, e, nachher)) },
-    { text: t('Titelliste bearbeiten …'), icon: 'warteschlange', aktion: los(() => titellisteBearbeiten(app, e.id, nachher)) },
-    { text: t('Mitwirkende bearbeiten …'), icon: 'kuenstler', aktion: los(() => mitwirkendeBearbeiten(app, e, nachher)) },
+    // Mit Album: im Metadaten-Editor (Reiter der Edition), sonst die einzelnen Dialoge
+    ...(e.album_id ? [
+      { text: t('Edition bearbeiten …'), icon: 'bearbeiten', aktion: los(() => app.navigieren(`/verwaltung/album/${e.album_id}/edition?edition=${e.id}`)) },
+      { text: t('Titel bearbeiten …'), icon: 'warteschlange', aktion: los(() => app.navigieren(`/verwaltung/album/${e.album_id}/titel?edition=${e.id}`)) },
+      { text: t('Mitwirkende bearbeiten …'), icon: 'kuenstler', aktion: los(() => app.navigieren(`/verwaltung/album/${e.album_id}/mitw?edition=${e.id}`)) },
+    ] : [
+      { text: t('Edition bearbeiten …'), icon: 'bearbeiten', aktion: los(() => editionBearbeiten(app, e, nachher)) },
+      { text: t('Titelliste bearbeiten …'), icon: 'warteschlange', aktion: los(() => titellisteBearbeiten(app, e.id, nachher)) },
+      { text: t('Mitwirkende bearbeiten …'), icon: 'kuenstler', aktion: los(() => mitwirkendeBearbeiten(app, e, nachher)) },
+    ]),
     { text: t('Cover hochladen …'), icon: 'album', aktion: los(() => coverHochladen(app, e, nachher)) },
     ...(e.mbid ? [{ text: t('Cover von MusicBrainz'), icon: 'download', aktion: async () => { if (await versuche(() => api.post(`/admin/editionen/${e.id}/cover`, { quelle: 'musicbrainz' }), t('Cover übernommen'))) { vorher(); nachher(); } } }] : []),
     { text: t('Cover aus den Dateien'), icon: 'verlauf', aktion: async () => { if (await versuche(() => api.post(`/admin/editionen/${e.id}/cover`, { quelle: 'datei' }), t('Cover neu gelesen'))) { vorher(); nachher(); } } },

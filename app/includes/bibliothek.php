@@ -38,6 +38,11 @@ function kuenstler_holen(string $name, ?string $mbid = null, string $sortname = 
         if ($id) {
             return (int) $id;
         }
+        // Von Hand eingetragene andere Schreibweise (Metadaten-Editor › Künstler): landet beim richtigen Künstler
+        $id = db_wert("SELECT kuenstler_id FROM kuenstler_aliase WHERE typ = 'manuell' AND name = :n LIMIT 1", ['n' => $name]);
+        if ($id) {
+            return (int) $id;
+        }
     }
     return db_einfuegen('INSERT INTO kuenstler (mbid, name, name_norm, sortname, quelle) VALUES (:m, :n, :nn, :s, :q)', [
         'm' => $mbid, 'n' => mb_substr($name, 0, 500), 'nn' => $norm, 's' => mb_substr(sortname_aus($name), 0, 500), 'q' => $quelle, // sortiert wird nach Vorname Nachname
@@ -504,4 +509,49 @@ function kuenstler_namen_umdrehen(): int
         }
     }
     return $n;
+}
+
+// ---------- „Von Hand“ je Feld (Metadaten-Editor) ----------
+// hand_felder merkt sich, welche Felder jemand von Hand gesetzt hat – für die Anzeige der Herkunft. Davon getrennt
+// schützt gesperrte_felder vor dem Abgleich. Überschreibt ein Abgleich ein ungeschütztes Feld, ist es nicht mehr „von Hand“.
+
+/** Felder als „von Hand“ merken ($tab: alben, editionen, tracks, kuenstler) */
+function hand_merken(string $tab, int $id, array $felder): void
+{
+    if (!in_array($tab, ['alben', 'editionen', 'tracks', 'kuenstler'], true) || !$felder) {
+        return;
+    }
+    try {
+        $alt = (string) db_wert("SELECT hand_felder FROM {$tab} WHERE id = :id", ['id' => $id]);
+        $neu = array_values(array_unique(array_merge(array_filter(explode(',', $alt), 'strlen'), array_map('strval', $felder))));
+        db_tun("UPDATE {$tab} SET hand_felder = :h WHERE id = :id", ['h' => mb_substr(implode(',', $neu), 0, 255), 'id' => $id]);
+    } catch (Throwable $e) {
+        // Spalte noch nicht migriert – nur Anzeige, nicht wichtig
+    }
+}
+
+/** „Von Hand“ nur behalten, wo das Feld auch geschützt ist (nach einem Abgleich) */
+function hand_auf_geschuetzte(string $tab, string $wo, array $p): void
+{
+    try {
+        foreach (db_alle("SELECT id, hand_felder, gesperrte_felder FROM {$tab} WHERE {$wo} AND hand_felder <> ''", $p) as $z) {
+            $g = array_filter(array_map('trim', explode(',', (string) $z['gesperrte_felder'])), 'strlen');
+            $h = array_values(array_intersect(array_filter(explode(',', (string) $z['hand_felder']), 'strlen'), $g));
+            db_tun("UPDATE {$tab} SET hand_felder = :h WHERE id = :id", ['h' => implode(',', $h), 'id' => $z['id']]);
+        }
+    } catch (Throwable $e) {
+        // Spalte noch nicht migriert
+    }
+}
+
+function hand_nach_abgleich(int $albumId, int $editionId): void
+{
+    hand_auf_geschuetzte('alben', 'id = :id', ['id' => $albumId]);
+    hand_auf_geschuetzte('editionen', 'id = :id', ['id' => $editionId]);
+    hand_auf_geschuetzte('tracks', 'datentraeger_id IN (SELECT id FROM datentraeger WHERE edition_id = :e)', ['e' => $editionId]);
+}
+
+function hand_nach_abgleich_kuenstler(int $kid): void
+{
+    hand_auf_geschuetzte('kuenstler', 'id = :id', ['id' => $kid]);
 }

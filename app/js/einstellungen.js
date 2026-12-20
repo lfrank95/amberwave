@@ -23,42 +23,52 @@ import { offline, offlineStufen, offlineAktuell, offlineWunsch } from './offline
 import { offlineAn, offlineQualitaetText } from './offline_ui.js';
 import { android, androidJson, androidRufen } from './android.js';
 
-// Gruppen: was nur für dieses Gerät gilt, für dein Konto – und als Admin für alle (vier Server-Gruppen)
-const GRUPPEN = [
-  { id: 'hier', titel: t('Dieses Gerät'), scope: 'geraet', icon: 'computer' },
-  { id: 'konto', titel: t('Mein Konto'), scope: 'konto', icon: 'profil' },
-  { id: 'bibliothek', titel: t('Bibliothek'), scope: 'alle', icon: 'alben', server: true, text: t('Einlesen, Abgleich, Lautheit und woher neue Musik kommt.') },
-  { id: 'hoeren', titel: t('Hören & Teilen'), scope: 'alle', icon: 'surround', server: true, text: t('Was alle Geräte speichern dürfen, Räume, Receiver im Heimnetz, andere Amberwave-Server.') },
-  { id: 'zugang', titel: t('Zugang'), scope: 'alle', icon: 'start', server: true, text: t('Wie Geräte den Server erreichen und wie er Mails verschickt.') },
-  { id: 'system', titel: t('System'), scope: 'alle', icon: 'schild', server: true, text: t('Region und Sprache, Sicherung, Updates und was beim Start festgelegt ist.') },
+// Seiten: eine Ebene, zehn Themen. „Für mich“ (jedes Konto) und „Server“ (nur Admins).
+// Eine Seite besteht aus Teilen (den früheren Bereichen); jeder Teil hat seinen Geltungsbereich:
+// nur dieses Gerät, dein Konto oder für alle. Gemischte Seiten zeigen ihn je Teil.
+const SEITEN = [
+  { id: 'klang', titel: t('Wiedergabe & Klang'), icon: 'play', text: t('Wie Musik auf diesem Gerät klingt – und was der Server dafür misst und bereitstellt.') },
+  { id: 'ausgabe', titel: t('Ausgabe & Lautsprecher'), icon: 'surround', text: t('Soundkarte und Signalweg, Lautsprecher und Raum, eigene Plug-ins – alles für diesen PC.') },
+  { id: 'offline', titel: t('Offline'), icon: 'download', text: t('Was dieses Gerät zum Hören ohne Netz speichert – und die Grenzen, die für alle gelten.') },
+  { id: 'konto', titel: t('Konto'), icon: 'profil', text: t('Name, Bild, Passwort, Sprache und die Geräte, auf denen du angemeldet bist.') },
+  { id: 'app', titel: t('Diese App'), icon: 'computer', text: t('Version und Updates, mit welchem Server die App spricht und wie sie sich auf diesem Gerät verhält.') },
+  { id: 'bibliothek', titel: t('Bibliothek'), icon: 'alben', server: true, text: t('Was Amberwave mit deiner Sammlung selbst tut. Von Hand ausführen: Verwaltung › Bibliothek.') },
+  { id: 'dienste', titel: t('Dienste & Downloads'), icon: 'schluessel', server: true, text: t('Woher Amberwave Daten holt und neue Musik lädt. Schlüssel werden verschlüsselt gespeichert und nie wieder angezeigt.') },
+  { id: 'teilen', titel: t('Teilen & Heimnetz'), icon: 'connect', server: true, text: t('Auf Receivern und Fernsehern abspielen, andere Amberwave-Server koppeln.') },
+  { id: 'zugang', titel: t('Zugang & Mail'), icon: 'start', server: true, text: t('Wie Geräte den Server erreichen – und wie er Mails verschickt.') },
+  { id: 'system', titel: t('System'), icon: 'schild', server: true, text: t('Region, Sicherung und Updates, das Gerät selbst und was beim Start festgelegt ist.') },
+  { id: 'geaendert', titel: t('Vom Standard abweichend'), icon: 'regler', server: true, versteckt: true, text: t('Server-Einstellungen, die in der App festgelegt wurden – jede lässt sich einzeln auf den Standard zurücksetzen.') },
 ];
-const gruppeVon = (id) => GRUPPEN.find((g) => g.id === id);
+const seiteVon = (id) => SEITEN.find((s) => s.id === id);
+// Teile (frühere Bereiche): Seite, Geltung, ggf. Reiter (Ausgabe) und „Erweitert“ (zugeklappt)
 const BEREICHE = [
-  { id: 'app', gruppe: 'hier', titel: t('App & Updates'), icon: 'computer', text: t('Version, Updates, mit welchem Server die App spricht und wie sie sich hier verhält.') },
-  { id: 'wiedergabe', gruppe: 'hier', titel: t('Wiedergabe'), icon: 'play', text: t('Qualität, lückenlos, Lautstärke angleichen, Raumklang.') },
-  { id: 'ausgabe', gruppe: 'hier', titel: t('Ausgabe'), icon: 'surround', nurNativ: true, text: t('Soundkarte, Treiber und Abtastrate dieses PCs – und was unterwegs mit dem Signal passiert.') },
-  { id: 'lautsprecher', gruppe: 'hier', titel: t('Lautsprecher & Raum'), icon: 'anlage', nurNativ: true, text: t('Welcher Kanal welcher Lautsprecher ist, Abstände, Pegel und Subwoofer – für jeden ASIO-Ausgang eigen.') },
-  { id: 'plugins', gruppe: 'hier', titel: t('Plug-ins (VST3)'), icon: 'regler', nurNativ: true, text: t('Eigene VST3-Effekte im Klang-Rack, z. B. Raumkorrektur oder EQ.') },
-  { id: 'speichern', gruppe: 'hier', titel: t('Offline'), icon: 'download', nurOffline: true, text: t('Was dieses Gerät zum Hören ohne Netz speichert – und in welcher Qualität.') },
-  { id: 'konto', gruppe: 'konto', titel: t('Konto'), icon: 'profil', text: t('Name, Bild, Passwort, Sprache und die Geräte, auf denen du angemeldet bist.') },
-  { id: 'bibliothek', gruppe: 'bibliothek', titel: t('Einlesen & Automatik'), icon: 'verlauf', text: t('Wann Amberwave selbst einliest und was danach passiert. Von Hand ausführen: Verwaltung › Bibliothek.') },
-  { id: 'dienste', gruppe: 'bibliothek', titel: t('Metadaten-Dienste'), icon: 'schluessel', text: t('MusicBrainz, AcoustID und Bilderdienste. Schlüssel werden verschlüsselt gespeichert und nie wieder angezeigt.') },
-  { id: 'lautheit', gruppe: 'bibliothek', titel: t('Lautheitsanalyse'), icon: 'tacho', text: t('Misst jede Datei nach EBU R128 – Grundlage für „Lautstärke angleichen“ auf allen Geräten.') },
-  { id: 'downloads', gruppe: 'bibliothek', titel: t('Usenet & Indexer'), icon: 'holen', text: t('Prowlarr oder Newznab-Indexer suchen, SABnzbd lädt, Amberwave übernimmt das Fertige in die Bibliothek.') },
-  { id: 'offline', gruppe: 'hoeren', titel: t('Offline & Dateien'), icon: 'download', text: t('Grenzen für alle Geräte: Offline-Qualität und ob Konten echte Dateien herunterladen dürfen.') },
-  { id: 'raeume', gruppe: 'hoeren', titel: t('Raumklang-Räume'), icon: 'surround', text: t('Impulsantworten für den Hall im Raumklang. Sie liegen auf dem Server und stehen allen zur Wahl.') },
-  { id: 'heimnetz', gruppe: 'hoeren', titel: t('Geräte im Heimnetz'), icon: 'anlage', text: t('AV-Receiver, Fernseher und Streamer, die per DLNA abspielen. Sie erscheinen unter „Wiedergabe auf“ – Ein, Eingang und Lautstärke steuert Amberwave bei Denon/Marantz, Yamaha und Onkyo/Pioneer selbst.') },
-  { id: 'connect', gruppe: 'hoeren', titel: 'Amberwave Connect', icon: 'connect', text: t('Andere Amberwave-Server koppeln – im Wohnwagen, bei der Familie. Stöbern, reinhören und Musik herüberholen, Ende zu Ende verschlüsselt.') },
-  { id: 'zugang', gruppe: 'zugang', titel: t('Erreichbarkeit'), icon: 'start', text: t('Zuhause per Direktzugang, unterwegs per Tunnel, und Schlüssel für Apps.') },
-  { id: 'mail', gruppe: 'zugang', titel: t('E-Mail'), icon: 'mail', text: t('Für Freischaltungen, Ablauf-Erinnerungen und „Passwort vergessen“.') },
-  { id: 'region', gruppe: 'system', titel: t('Region & Sprache'), icon: 'start', text: t('Land, Sprache, Zeitzone, Formate und Einheiten – gilt für alle. Jedes Konto kann die Sprache für sich ändern.') },
-  { id: 'sicherung', gruppe: 'system', titel: t('Sicherung & Update'), icon: 'schild', text: t('Gesichert werden Datenbank und Einstellungen. Musik, Cover und .env werden nie angefasst.') },
-  { id: 'geraet', gruppe: 'system', titel: t('Amberwave OS'), icon: 'computer', nurOs: true, text: t('Dieses Gerät: Name im Netz, Netzwerk, wo die Musik liegt, Speicher, Updates und Strom.') },
-  { id: 'system', gruppe: 'system', titel: t('Ordner & .env'), icon: 'ordner', text: t('Was Amberwave beim Start festgelegt hat – Benutzer, Ordner, Datenbank – und woher jeder Wert kommt. Geändert wird in der .env, danach den Stack neu starten.') },
-  { id: 'geaendert', gruppe: 'system', titel: t('Vom Standard abweichend'), icon: 'regler', versteckt: true, text: t('Server-Einstellungen, die in der App festgelegt wurden – jede lässt sich einzeln auf den Standard zurücksetzen.') },
+  { id: 'wiedergabe', seite: 'klang', scope: 'geraet', titel: t('Wiedergabe'), icon: 'play' },
+  { id: 'lautheit', seite: 'klang', scope: 'alle', titel: t('Lautheitsanalyse'), icon: 'tacho' },
+  { id: 'raeume', seite: 'klang', scope: 'alle', titel: t('Räume für den Raumklang'), icon: 'surround' },
+  { id: 'ausgabe', seite: 'ausgabe', tab: 'ausgabe', scope: 'geraet', titel: t('Ausgabe & Signalweg'), icon: 'surround', nurNativ: true },
+  { id: 'lautsprecher', seite: 'ausgabe', tab: 'lautsprecher', scope: 'geraet', titel: t('Lautsprecher & Raum'), icon: 'anlage', nurNativ: true },
+  { id: 'plugins', seite: 'ausgabe', tab: 'plugins', scope: 'geraet', titel: t('Plug-ins (VST3)'), icon: 'regler', nurNativ: true },
+  { id: 'speichern', seite: 'offline', scope: 'geraet', titel: t('Auf diesem Gerät'), icon: 'download', nurOffline: true },
+  { id: 'offline', seite: 'offline', scope: 'alle', titel: t('Grenzen für alle'), icon: 'download' },
+  { id: 'konto', seite: 'konto', scope: 'konto', titel: t('Konto'), icon: 'profil' },
+  { id: 'app', seite: 'app', scope: 'geraet', titel: t('Diese App'), icon: 'computer' },
+  { id: 'bibliothek', seite: 'bibliothek', scope: 'alle', titel: t('Bibliothek'), icon: 'verlauf' },
+  { id: 'dienste', seite: 'dienste', scope: 'alle', titel: t('Metadaten-Dienste'), icon: 'schluessel' },
+  { id: 'downloads', seite: 'dienste', scope: 'alle', titel: t('Usenet & Indexer'), icon: 'holen' },
+  { id: 'heimnetz', seite: 'teilen', scope: 'alle', titel: t('Geräte im Heimnetz'), icon: 'anlage', text: t('AV-Receiver, Fernseher und Streamer, die per DLNA abspielen. Sie erscheinen unter „Wiedergabe auf“ – Ein, Eingang und Lautstärke steuert Amberwave bei Denon/Marantz, Yamaha und Onkyo/Pioneer selbst.') },
+  { id: 'connect', seite: 'teilen', scope: 'alle', titel: 'Amberwave Connect', icon: 'connect', text: t('Andere Amberwave-Server koppeln – im Wohnwagen, bei der Familie. Stöbern, reinhören und Musik herüberholen, Ende zu Ende verschlüsselt.') },
+  { id: 'zugang', seite: 'zugang', scope: 'alle', titel: t('Erreichbarkeit'), icon: 'start' },
+  { id: 'mail', seite: 'zugang', scope: 'alle', titel: t('E-Mail'), icon: 'mail', text: t('Für Freischaltungen, Ablauf-Erinnerungen und „Passwort vergessen“.') },
+  { id: 'region', seite: 'system', scope: 'alle', titel: t('Region & Sprache'), icon: 'start' },
+  { id: 'sicherung', seite: 'system', scope: 'alle', titel: t('Sicherung & Update'), icon: 'schild', eigenerKopf: true },
+  { id: 'geraet', seite: 'system', scope: 'alle', titel: t('Amberwave OS'), icon: 'computer', nurOs: true, text: t('Dieses Gerät: Name im Netz, Netzwerk, wo die Musik liegt, Speicher, Updates und Strom.') },
+  { id: 'system', seite: 'system', scope: 'alle', titel: t('Ordner & .env'), icon: 'ordner', erweitert: true, text: t('Was Amberwave beim Start festgelegt hat – Benutzer, Ordner, Datenbank – und woher jeder Wert kommt. Geändert wird in der .env, danach den Stack neu starten.') },
+  { id: 'geaendert', seite: 'geaendert', scope: 'alle', titel: t('Vom Standard abweichend'), icon: 'regler' },
 ];
-const istServer = (b) => !!gruppeVon(b?.gruppe)?.server;
+const istServer = (b) => b?.scope === 'alle';
 const bereichVon = (id) => BEREICHE.find((b) => b.id === id);
+/** Adresse einer Einstellung: Seite (und Reiter) */
+const adresse = (b) => `/einstellungen/${b.seite}${b.tab && b.tab !== 'ausgabe' ? '/' + b.tab : ''}`;
 const GERAETE_SICHTBAR = 6;
 const AUFSCHLAG_STUFEN = [[0, t('Keine')], [100, '100 ms'], [250, t('250 ms (Standard)')], [500, '500 ms'], [750, '750 ms'], [1000, '1 s'], [1500, `${zahl(1.5)} s`], [2000, '2 s'], [2500, `${zahl(2.5)} s`], [3000, '3 s'], [4000, '4 s'], [5000, '5 s']];
 
@@ -70,6 +80,7 @@ const SERVER = {
   bibliothek: [
     { karte: t('Musikordner'), hinweis: t('Aus: Amberwave liest deine Sammlung nur. Tags schreiben, Aufräumen, Download-Import, „Aus anderem Album übernehmen“ und der Papierkorb sind dann gesperrt. Für einen harten Schutz zusätzlich MUSIK_MOUNT_MODUS=ro in der .env.'), felder: [
       { k: 'musik_schreiben', name: t('Amberwave darf im Musikordner schreiben'), hinweis: t('Neu eingerichtet: aus. Vorher eine Sicherung deiner Sammlung ist eine gute Idee.'), typ: 'schalter', an: an1 },
+      { k: 'tags_auto_schreiben', name: t('Beim Bearbeiten gleich in die Dateien schreiben'), hinweis: t('Wer im Metadaten-Editor speichert, ändert auch die Tags der Dateien (Audio bleibt bitgenau). Aus: unter „Dateien“ im Editor von Hand schreiben. Nur mit Schreibrecht im Musikordner.'), typ: 'schalter', an: nicht0 },
     ] },
     { karte: t('Einlesen'), felder: [
       { k: 'scan_auto_stunden', name: t('Automatisch einlesen alle'), hinweis: t('0 heißt nur von Hand.'), typ: 'zahl', einheit: t('Stunden'), min: 0, max: 720 },
@@ -93,14 +104,16 @@ const SERVER = {
     ] },
   ],
   dienste: [
-    { karte: t('Metadaten'), felder: [
+    { karte: 'MusicBrainz', felder: [
       { k: 'musicbrainz_server', name: t('MusicBrainz-Server'), hinweis: t('Eigener Spiegel (musicbrainz-docker), z. B. http://192.168.1.10:5000 – dann ohne Wartezeit zwischen den Anfragen. Leer = musicbrainz.org.'), typ: 'text', platzhalter: 'https://musicbrainz.org', breit: true },
       { k: 'musicbrainz_user_agent', name: t('MusicBrainz-Kennung'), hinweis: t('Nur für MusicBrainz, ersetzt die gemeinsame Amberwave-Kennung (siehe „Anfragen an Dienste“). Normalerweise leer lassen.'), typ: 'text', platzhalter: t('Amberwave/Version ( deine Adresse )'), breit: true },
+    ] },
+    { karte: t('Schlüssel'), hinweis: t('LRCLIB für Liedtexte braucht keinen Schlüssel – ein- und ausschalten unter Bibliothek › Liedtexte.'), felder: [
       { k: 'fanart_api_key', name: 'fanart.tv', hinweis: t('Künstlerbilder.'), typ: 'geheim' },
       { k: 'acoustid_api_key', name: 'AcoustID', hinweis: t('Alben am Klang erkennen. Kostenlos: acoustid.org → „Register an application“.'), typ: 'geheim' },
-    ] },
-    { karte: t('Weitere'), felder: [
       { k: 'claude_api_key', name: 'Claude', hinweis: t('Übersetzt Albumbeschreibungen ins Deutsche.'), typ: 'geheim' },
+    ] },
+    { karte: 'Lidarr', erweitert: true, felder: [
       { k: 'lidarr_url', name: t('Lidarr-Adresse'), typ: 'url', platzhalter: 'http://192.168.1.10:8686' },
       { k: 'lidarr_api_key', name: t('Lidarr API-Schlüssel'), typ: 'geheim' },
     ] },
@@ -115,7 +128,7 @@ const SERVER = {
       { k: 'download_wav_flac', name: t('WAV und AIFF als FLAC übernehmen'), hinweis: t('Verlustfrei, per Prüfsumme kontrolliert – kleiner und vollständig taggbar.'), typ: 'schalter', an: nicht0 },
       { k: 'download_nach_import', name: t('Original im Download-Ordner löschen'), hinweis: t('Erst nach geprüfter Kopie.'), typ: 'schalter', an: (w) => w !== 'behalten', werte: ['loeschen', 'behalten'] },
     ] },
-    { karte: t('Wächter & Anzeige'), hinweis: t('Ändert sich ein Download in SABnzbd so lange gar nicht, gilt er als gescheitert. Stand er schon bei 100 %, schaut Amberwave im Download-Ordner nach und übernimmt, was da ist. Pausen und Warten in der Schlange zählen nicht.'), felder: [
+    { karte: t('Wächter & Anzeige'), erweitert: true, hinweis: t('Ändert sich ein Download in SABnzbd so lange gar nicht, gilt er als gescheitert. Stand er schon bei 100 %, schaut Amberwave im Download-Ordner nach und übernimmt, was da ist. Pausen und Warten in der Schlange zählen nicht.'), felder: [
       { k: 'download_haengt_min', name: t('Hängt – abbrechen nach'), typ: 'zahl', einheit: t('min'), min: 5, max: 1440 },
       { k: 'download_weg_min', name: t('Verschwunden – aufgeben nach'), typ: 'zahl', einheit: t('min'), min: 5, max: 1440 },
       { k: 'download_reiter', name: t('Eigener Punkt im Hauptmenü'), hinweis: t('Neben Playlists (am Handy unter „Mehr“), mit der Zahl der laufenden Downloads. Nur für Admins.'), typ: 'schalter', an: an1 },
@@ -128,7 +141,7 @@ const SERVER = {
       { k: 'connect_heim_original', name: t('Im Heimnetz immer Original'), hinweis: t('Stehen beide Server im selben Netz, kostet das nichts – dann verlustfrei, egal welche Qualität eingestellt ist.'), typ: 'schalter', an: nicht0 },
       { k: 'connect_ordner', name: t('Zielordner im Musikordner'), hinweis: t('Darunter je Server ein Ordner, dann Künstler und Album.'), typ: 'text', platzhalter: 'Connect' },
     ] },
-    { karte: t('Tempo'), hinweis: t('Für knappe Leitungen wie Starlink oder Mobilfunk: eine gemeinsame Grenze für alle Übertragungen zusammen. 0 = ohne Grenze.'), felder: [
+    { karte: t('Tempo'), erweitert: true, hinweis: t('Für knappe Leitungen wie Starlink oder Mobilfunk: eine gemeinsame Grenze für alle Übertragungen zusammen. 0 = ohne Grenze.'), felder: [
       { k: 'connect_runter_mbit', name: t('Herunterladen höchstens'), typ: 'zahl', einheit: 'Mbit/s', min: 0, max: 10000 },
       { k: 'connect_hoch_mbit', name: t('Hochladen höchstens'), hinweis: t('Wenn gekoppelte Server hier Musik abholen oder reinhören.'), typ: 'zahl', einheit: 'Mbit/s', min: 0, max: 10000 },
       { k: 'connect_nachts_frei', name: t('Nachts ohne Grenze'), hinweis: t('Von 0 bis 6 Uhr gilt keine Grenze.'), typ: 'schalter', an: nicht0 },
@@ -208,6 +221,8 @@ const schalter = (an, attr = '') => `<button type="button" class="schalter" role
 const segment = (optionen, wert, attr = '') => `<div class="segment" role="radiogroup" ${attr}>${optionen.map(([w, tx]) => `<button type="button" role="radio" data-w="${h(w)}" aria-checked="${String(w) === String(wert)}">${h(tx)}</button>`).join('')}</div>`;
 const zeile = (k, name, hinweis, regler, extra = '') => `<div class="einst-zeile" data-k="${h(k)}" ${extra}><div class="einst-text"><span class="einst-name">${name}</span>${hinweis ? `<p>${hinweis}</p>` : ''}</div><div class="einst-regler">${regler}</div></div>`;
 const karte = (titel, inhalt, rechts = '', attr = '') => `<div class="einst-karte" ${attr}>${titel ? `<h2><span>${h(titel)}</span>${rechts}</h2>` : ''}${inhalt}</div>`;
+/** Selten gebrauchte Karte: zugeklappt, „Erweitert“ im Kopf */
+const erweitertKarte = (titel, inhalt, attr = '') => `<details class="einst-karte einst-erw" ${attr}><summary><h2><span>${h(titel)}</span><em>${t('Erweitert')}</em>${icon('rechts', 16)}</h2></summary>${inhalt}</details>`;
 const chip = (text, art = '') => `<span class="einst-chip ${art}">${h(text)}</span>`;
 
 function herkunft(k) {
@@ -247,7 +262,8 @@ function serverFeld(f) {
 function serverKarten(bereich, extraKopf = {}, auswahl = null) {
   return (SERVER[bereich] || []).filter((k, i) => !auswahl || auswahl(k, i)).map((k) => {
     const rechts = k.test ? `<button type="button" class="btn btn-zweit btn-klein" data-test="${k.test}">${k.test === 'mail' ? t('Testmail senden') : t('Verbindung testen')}</button>` : (extraKopf[k.karte] || '');
-    return karte(k.karte, (k.hinweis ? `<p class="einst-karten-hinweis">${h(k.hinweis)}</p>` : '') + k.felder.map(serverFeld).join('') + (k.test ? '<pre class="log einst-log" data-test-log hidden></pre>' : ''), rechts);
+    const inhalt = (k.hinweis ? `<p class="einst-karten-hinweis">${h(k.hinweis)}</p>` : '') + k.felder.map(serverFeld).join('') + (k.test ? '<pre class="log einst-log" data-test-log hidden></pre>' : '');
+    return k.erweitert ? erweitertKarte(k.karte, inhalt) : karte(k.karte, inhalt, rechts);
   }).join('');
 }
 
@@ -265,7 +281,7 @@ function leisteZeichnen(app) {
     l.setAttribute('aria-label', t('Ungespeicherte Änderungen'));
     document.body.appendChild(l);
   }
-  const bereiche = [...new Set([...offen.keys()].map((k) => FELD[k]?.bereich).filter(Boolean))].map((b) => bereichVon(b).titel);
+  const bereiche = [...new Set([...offen.keys()].map((k) => bereichVon(FELD[k]?.bereich)?.seite).filter(Boolean))].map((x) => seiteVon(x).titel);
   l.innerHTML = `<div class="einst-leiste-text"><b>${tn(n, '{n} Änderung nicht gespeichert', '{n} Änderungen nicht gespeichert')}</b><small>${h(bereiche.join(' · '))}</small></div>
     <button type="button" class="btn btn-zweit" data-verwerfen>${t('Verwerfen')}</button><button type="button" class="btn" data-speichern>${t('Speichern')}</button>`;
   l.querySelector('[data-verwerfen]').addEventListener('click', () => { offen.clear(); entsperrt.clear(); leisteZeichnen(app); neuZeichnen(app); toast(t('Änderungen verworfen')); });
@@ -274,8 +290,8 @@ function leisteZeichnen(app) {
 }
 
 function markierungen() {
-  const bereiche = new Set([...offen.keys()].map((k) => FELD[k]?.bereich));
-  document.querySelectorAll('.einst-punkt[data-b]').forEach((a) => a.classList.toggle('ungespeichert', bereiche.has(a.dataset.b)));
+  const seiten = new Set([...offen.keys()].map((k) => bereichVon(FELD[k]?.bereich)?.seite));
+  document.querySelectorAll('[data-seite]').forEach((a) => a.classList.toggle('ungespeichert', seiten.has(a.dataset.seite)));
 }
 
 async function speichern(app) {
@@ -1181,7 +1197,7 @@ async function lautheitZeichnen(app, inhalt, signal) {
 
 async function regionZeichnen(app, inhalt, signal) {
   inhalt.innerHTML = '<div class="einst-karte einst-frei" data-k="region" data-region><div class="lade"></div></div>'
-    + quer('konto', t('Deine eigene Sprache: <b>Mein Konto › Sprache</b>'), 'konto');
+    + quer('konto', t('Deine eigene Sprache: <b>Konto › Sprache</b>'), 'konto');
   regionKarte(inhalt.querySelector('[data-region]'), signal);
 }
 
@@ -1253,8 +1269,8 @@ async function sicherungZeichnen(app, inhalt, signal) {
           </div></div>`).join('') : `<p class="einst-karten-hinweis">${t('Noch keine Sicherung vorhanden.')}</p>`}
       <p class="einst-fuss">${t('Ordner:')} <code>${h(s.ordner)}</code></p>`,
       `<button type="button" class="btn btn-zweit btn-klein" data-s-jetzt>${t('Jetzt sichern')}</button>`)}
-    ${karte(t('Umzug auf einen anderen Server'), `<p class="einst-karten-hinweis">${t('Ein Paket mit Bibliothek, Konten, Playlists, Verlauf und Einstellungen – für einen neuen Server, egal ob Docker-Stack, All-in-One oder Windows. Dort in der Einrichtung „Von einer anderen Installation übernehmen“ wählen. Das Paket ist mit einem Passwort verschlüsselt, das du hier festlegst. Deine Musik selbst ist nicht enthalten.')}</p>`,
-      `<button type="button" class="btn btn-zweit btn-klein" data-s-umzug>${t('Umzugspaket erstellen …')}</button>`)}
+    ${erweitertKarte(t('Umzug auf einen anderen Server'), `<p class="einst-karten-hinweis">${t('Ein Paket mit Bibliothek, Konten, Playlists, Verlauf und Einstellungen – für einen neuen Server, egal ob Docker-Stack, All-in-One oder Windows. Dort in der Einrichtung „Von einer anderen Installation übernehmen“ wählen. Das Paket ist mit einem Passwort verschlüsselt, das du hier festlegst. Deine Musik selbst ist nicht enthalten.')}</p>
+      <p class="einst-fuss"><button type="button" class="btn btn-zweit btn-klein" data-s-umzug>${t('Umzugspaket erstellen …')}</button></p>`)}
     <div class="einst-teil einst-teil-update"><span>${t('Update')}</span>${chip(t('installiert: {version}', { version: app.ich.app.version }))}</div>
     ${app.ich.app.windows ? `<div class="einst-karte" data-k="update"><h2><span>${t('Neue Version einspielen')}</span></h2>
       <p class="einst-karten-hinweis">${t('Der Windows-Server sucht täglich selbst nach neuen Versionen. Gibt es eine, steht im Menü des Amberwave-Symbols im Infobereich „Update installieren“ – Bibliothek, Konten und Einstellungen bleiben.')}</p></div>` : ''}
@@ -1344,7 +1360,7 @@ async function serverBereichZeichnen(app, inhalt, bereich, signal) {
   inhalt.innerHTML = serverKarten(bereich);
   serverVerbinden(app, inhalt);
   if (bereich === 'dienste') anfragenKarte(inhalt, signal);
-  if (bereich === 'offline' && offlineAn()) inhalt.insertAdjacentHTML('beforeend', quer('speichern', t('Was <b>dieses Gerät</b> speichert: Dieses Gerät › Offline'), 'geraet'));
+  if (bereich === 'offline' && offlineAn()) inhalt.insertAdjacentHTML('beforeend', quer('speichern', t('Was <b>dieses Gerät</b> speichert: Offline › Auf diesem Gerät'), 'geraet'));
 }
 
 // Datenbank & Schlüssel: woher die Zugangsdaten kommen, Anzeige (nach Passwort-Bestätigung) und Ändern des Datenbank-Passworts
@@ -1421,32 +1437,42 @@ function kopfChips(id) {
 }
 
 // ---------- Suche ----------
-function suchIndex(admin, appOs = false) {
-  const liste = SUCHE_PERSOENLICH.filter(([b]) => (!bereichVon(b).nurNativ || nativ) && (admin || !istServer(bereichVon(b))) && (!bereichVon(b).nurOs || appOs) && (!bereichVon(b).nurOffline || offlineAn()))
+function sichtbarFilter(app, admin) {
+  return (b) => (!istServer(b) || admin) && (!b.nurNativ || nativ) && (!b.nurOs || app.ich.app.os) && (!b.nurOffline || offlineAn());
+}
+function suchIndex(app, admin) {
+  const passt = sichtbarFilter(app, admin);
+  const liste = SUCHE_PERSOENLICH.filter(([b]) => passt(bereichVon(b)))
     .map(([b, k, t, w]) => ({ b, k, t, w: `${t} ${w}`.toLowerCase() }));
-  if (admin) for (const f of Object.values(FELD)) liste.push({ b: f.bereich, k: f.k, t: f.name, w: `${f.name} ${f.hinweis || ''} ${f.k.replace(/_/g, ' ')}`.toLowerCase() });
+  if (admin) for (const f of Object.values(FELD)) if (passt(bereichVon(f.bereich))) liste.push({ b: f.bereich, k: f.k, t: f.name, w: `${f.name} ${f.hinweis || ''} ${f.k.replace(/_/g, ' ')}`.toLowerCase() });
   return liste;
+}
+/** „Server › Dienste & Downloads › Usenet & Indexer“ */
+function pfadVon(b) {
+  const s = seiteVon(b.seite);
+  const teile = BEREICHE.filter((x) => x.seite === b.seite).length;
+  return [s.server ? t('Server') : '', s.titel, teile > 1 ? b.titel : ''].filter(Boolean).join(' › ');
 }
 
 function sucheVerbinden(app, wurzel, admin) {
   const feld = wurzel.querySelector('[data-einst-suche]');
   const box = wurzel.querySelector('[data-einst-treffer]');
   const nav = wurzel.querySelector('[data-einst-nav]');
-  const index = suchIndex(admin, !!app.ich.app.os);
+  const index = suchIndex(app, admin);
   feld.addEventListener('input', () => {
     const q = feld.value.trim().toLowerCase();
     nav.hidden = !!q; box.hidden = !q;
     if (!q) return;
     const woerter = q.split(/\s+/);
-    const funde = index.filter((x) => woerter.every((w) => x.w.includes(w) || bereichVon(x.b).titel.toLowerCase().includes(w))).slice(0, 14);
+    const funde = index.filter((x) => { const bb = bereichVon(x.b); const ort = `${bb.titel} ${seiteVon(bb.seite).titel}`.toLowerCase(); return woerter.every((w) => x.w.includes(w) || ort.includes(w)); }).slice(0, 14);
     box.innerHTML = funde.length
-      ? funde.map((f, i) => { const bb = bereichVon(f.b), gg = gruppeVon(bb.gruppe); return `<button type="button" class="einst-treffer-zeile" data-i="${i}"><span>${h(f.t)}</span>${scopeChip(gg.scope)}<small>${h(`${gg.server ? t('Server') + ' › ' : ''}${gg.titel} › ${bb.titel}`)}</small></button>`; }).join('')
+      ? funde.map((f, i) => { const bb = bereichVon(f.b); return `<button type="button" class="einst-treffer-zeile" data-i="${i}"><span>${h(f.t)}</span>${scopeChip(bb.scope)}<small>${h(pfadVon(bb))}</small></button>`; }).join('')
       : `<p class="einst-leer-treffer">${t('Nichts gefunden.')}</p>`;
     box.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => {
       const f = funde[Number(b.dataset.i)];
       springen = f.k;
       feld.value = '';
-      app.navigieren(`/einstellungen/${f.b}`);
+      app.navigieren(adresse(bereichVon(f.b)));
     }));
   });
   feld.addEventListener('keydown', (e) => {
@@ -1460,9 +1486,12 @@ function zuZeileSpringen(inhalt) {
   const k = springen;
   springen = null;
   const versuch = (n) => {
-    const z = inhalt.querySelector(`[data-k="${CSS.escape(k)}"]`);
+    const z = inhalt.querySelector(`[data-k="${CSS.escape(k)}"]`) || inhalt.querySelector(`[data-teil="${CSS.escape(k)}"]`);
     if (!z) { if (n > 0) setTimeout(() => versuch(n - 1), 250); return; }
-    z.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const zu = z.closest('details');
+    if (zu) zu.open = true;
+    z.scrollIntoView({ block: z.matches('[data-teil]') ? 'start' : 'center', behavior: 'smooth' });
+    if (z.matches('[data-teil]')) return;
     z.classList.remove('einst-blitz'); void z.offsetWidth; z.classList.add('einst-blitz');
     z.querySelector('input:not([type=hidden]):not([disabled]), select:not([disabled])')?.focus({ preventScroll: true });
   };
@@ -1473,29 +1502,32 @@ function zuZeileSpringen(inhalt) {
 const SCOPE = { geraet: t('nur dieses Gerät'), konto: t('dein Konto'), alle: t('für alle') };
 const SCOPE_ICON = { geraet: 'computer', konto: 'profil', alle: 'anlage' };
 const scopeChip = (s) => `<span class="einst-scope ${s}">${icon(SCOPE_ICON[s], 12)}${SCOPE[s]}</span>`;
-/** Querverweis zu einer zusammengehörigen Stelle auf einer anderen Ebene */
-const quer = (ziel, html, scope) => `<a href="/einstellungen/${ziel}" data-link class="einst-quer">${icon('rechts', 15)}<span>${html}</span>${scope ? scopeChip(scope) : ''}</a>`;
+/** Querverweis zu einer zusammengehörigen Stelle (auf derselben Seite wird er weggelassen) */
+const quer = (ziel, html, scope) => { const b = bereichVon(ziel); return `<a href="${b ? adresse(b) : '/einstellungen/' + ziel}" data-link class="einst-quer" data-quer="${h(ziel)}">${icon('rechts', 15)}<span>${html}</span>${scope ? scopeChip(scope) : ''}</a>`; };
 
-/** Kurzstatus je Gruppe für die Startseite */
+/** Kurzstatus je Seite für die Startseite: [Text, in Ordnung?] */
 async function startStatus(app, admin, signal) {
   const pl = app.player;
-  const st = { hier: [], konto: [], bibliothek: [], hoeren: [], zugang: [], system: [] };
-  st.hier.push([pl.einst.lautheit === 'aus' ? t('Lautstärke angleichen aus') : t('Lautstärke angleichen an'), true]);
+  const st = Object.fromEntries(SEITEN.map((s) => [s.id, []]));
+  st.klang.push([pl.einst.lautheit === 'aus' ? t('Lautstärke angleichen aus') : t('Lautstärke angleichen an'), true]);
+  st.klang.push([t('Zuhause: {q}', { q: (QUALITAETEN.find(([w]) => w === pl.einst.qualitaet_heim) || [, t('Automatisch')])[1] }), true]);
   const f = pl.audio?.format;
-  if (nativ && f?.geraet) st.hier.push([t('Ausgabe: {name}', { name: f.geraet.replace(/^ASIO · /, '') }), true]);
-  else st.hier.push([t('Zuhause: {q}', { q: (QUALITAETEN.find(([w]) => w === pl.einst.qualitaet_heim) || [, t('Automatisch')])[1] }), true]);
+  if (nativ && f?.geraet) st.ausgabe.push([f.geraet.replace(/^ASIO · /, ''), true]);
   const u = app.ich.user;
   st.konto.push([`${u.vorname || ''} ${u.nachname || ''}`.trim() || u.benutzername, true]);
+  if (app.ich.app.version) st.app.push([t('Version {version}', { version: app.ich.app.version }), true]);
   if (!admin) return st;
   const [, ue, si] = await Promise.all([serverLaden(signal).catch(() => null), api.get('/admin/uebersicht', { signal }).catch(() => null), api.get('/admin/sicherungen', { signal }).catch(() => null)]);
   const e = serverStand?.einstellungen || {};
   const std = Number(e.scan_auto_stunden?.wert || 0);
   st.bibliothek.push([std ? t('Einlesen alle {n} Std.', { n: std }) : t('Einlesen nur von Hand'), true]);
-  if (ue?.pflege?.anteile?.lautheit !== undefined) st.bibliothek.push([t('Lautheit {n} % gemessen', { n: zahl(ue.pflege.anteile.lautheit) }), ue.pflege.anteile.lautheit >= 90]);
-  st.bibliothek.push([e.usenet_aktiv?.wert === '1' ? t('Usenet an') : t('Usenet aus'), true]);
-  const oq = (offlineStufen?.() || []).find?.((x) => x[0] === e.offline_qualitaet?.wert);
-  st.hoeren.push([t('Offline bis {q}', { q: oq ? oq[1] : (e.offline_qualitaet?.wert || t('Standard')) }), true]);
-  st.hoeren.push([e.downloads_erlaubt?.wert === '1' ? t('Alle dürfen Dateien laden') : t('Dateien laden nur einzeln erlaubt'), true]);
+  st.bibliothek.push([e.musik_schreiben?.wert === '1' ? t('darf Dateien schreiben') : t('liest nur'), true]);
+  if (ue?.pflege?.anteile?.lautheit !== undefined) st.klang.push([t('Lautheit {n} % gemessen', { n: zahl(ue.pflege.anteile.lautheit) }), ue.pflege.anteile.lautheit >= 90]);
+  st.dienste.push([e.usenet_aktiv?.wert === '1' ? t('Usenet an') : t('Usenet aus'), true]);
+  const ks = ['fanart_api_key', 'acoustid_api_key'].filter((k) => e[k]?.gesetzt).length;
+  st.dienste.push([t('{n} von {gesamt} Schlüsseln gesetzt', { n: ks, gesamt: 2 }), ks === 2]);
+  const oq = { 0: t('aus'), opus128: 'Opus 128', opus160: 'Opus 160', opus256: 'Opus 256', original: t('Original') }[e.offline_qualitaet?.wert || 'opus256'];
+  st.offline.push([e.offline_qualitaet?.wert === '0' ? t('Offline speichern aus') : t('Offline höchstens {q}', { q: oq || e.offline_qualitaet?.wert }), true]);
   st.zugang.push([ue?.mail_eingerichtet ? t('E-Mail eingerichtet') : t('E-Mail nicht eingerichtet'), !!ue?.mail_eingerichtet]);
   const letzte = si?.liste?.[0];
   st.system.push([letzte ? t('Letzte Sicherung {zeit}', { zeit: datumZeit(letzte.zeit) }) : t('Noch keine Sicherung'), !!letzte]);
@@ -1507,84 +1539,117 @@ function geaendertZahl() {
   return Object.entries(serverStand?.einstellungen || {}).filter(([k, x]) => x.quelle === 'db' && FELD[k]).length;
 }
 
-async function startZeichnen(app, ziel, admin, sichtbar, signal) {
+/** Geltung einer Seite: eine für alle Teile – oder „gemischt“ */
+function seitenScope(teile) {
+  const sc = [...new Set(teile.map((b) => b.scope))];
+  return sc.length === 1 ? sc[0] : 'mix';
+}
+
+async function startZeichnen(app, ziel, admin, seiten, sichtbar, signal) {
   ziel.innerHTML = `<div class="einst-start">
-    <h1>${t('Einstellungen')}</h1><p class="einst-start-text">${admin ? t('Drei Ebenen: was nur für dieses Gerät gilt, für dein Konto – und als Admin für alle.') : t('Was nur für dieses Gerät gilt und was für dein Konto.')}</p>
+    <h1>${t('Einstellungen')}</h1><p class="einst-start-text">${admin ? t('Zehn Seiten, eine Ebene. Jede Einstellung zeigt, ob sie nur hier, für dein Konto oder für alle gilt.') : t('Jede Einstellung zeigt, ob sie nur auf diesem Gerät oder für dein Konto gilt.')}</p>
     <div class="einst-suche einst-suche-gross">${icon('suche', 20)}<input type="search" data-einst-suche placeholder="${h(t('Einstellung suchen … z. B. „lufs“, „tunnel“, „sprache“'))}" aria-label="${h(t('Einstellung suchen'))}" autocomplete="off" enterkeyhint="search"></div>
     <div class="einst-treffer" data-einst-treffer hidden></div>
     <div data-einst-nav><div class="lade"></div></div></div>`;
   sucheVerbinden(app, ziel, admin);
   const st = await startStatus(app, admin, signal);
   if (signal?.aborted) return;
-  const kachel = (g) => {
-    const bs = sichtbar.filter((x) => x.gruppe === g.id && !x.versteckt);
-    if (!bs.length) return '';
-    const unter = g.id === 'hier' ? geraetBeschreibung(app) : g.text || '';
-    return `<a href="/einstellungen/${bs[0].id}" data-link class="einst-kachel">
-      <span class="einst-kachel-kopf"><span class="einst-kachel-ico">${icon(g.icon, 18)}</span><b>${h(g.titel)}</b>${scopeChip(g.scope)}</span>
+  const kachel = (s) => {
+    const unter = s.id === 'app' ? geraetBeschreibung(app) : s.text;
+    return `<a href="/einstellungen/${s.id}" data-link class="einst-kachel" data-seite="${s.id}">
+      <span class="einst-kachel-kopf"><span class="einst-kachel-ico">${icon(s.icon, 18)}</span><b>${h(s.titel)}</b></span>
       ${unter ? `<small>${h(unter)}</small>` : ''}
-      <span class="einst-kachel-status">${(st[g.id] || []).map(([tx, gut]) => `<span><i class="${gut ? '' : 'warn'}"></i>${h(tx)}</span>`).join('')}</span>
-      ${bs.length > 1 ? `<span class="einst-kachel-punkte">${bs.map((x) => h(x.titel)).join(' · ')}</span>` : ''}</a>`;
+      <span class="einst-kachel-status">${(st[s.id] || []).map(([tx, gut]) => `<span><i class="${gut ? '' : 'warn'}"></i>${h(tx)}</span>`).join('')}</span></a>`;
   };
   const n = admin ? geaendertZahl() : 0;
   ziel.querySelector('[data-einst-nav]').innerHTML = `
-    <div class="einst-kacheln">${GRUPPEN.filter((g) => !g.server).map(kachel).join('')}</div>
-    ${admin ? `<div class="einst-teil">${icon('anlage', 14)}<span>${t('Server · für alle')}</span></div><div class="einst-kacheln">${GRUPPEN.filter((g) => g.server).map(kachel).join('')}</div>` : ''}
+    <div class="einst-teil">${icon('profil', 14)}<span>${t('Für mich')}</span></div>
+    <div class="einst-kacheln">${seiten.filter((s) => !s.server).map(kachel).join('')}</div>
+    ${admin ? `<div class="einst-teil">${icon('anlage', 14)}<span>${t('Server · für alle')}</span></div><div class="einst-kacheln">${seiten.filter((s) => s.server).map(kachel).join('')}</div>` : ''}
     ${n ? `<a href="/einstellungen/geaendert" data-link class="einst-abweichend"><span class="einst-kachel-ico">${icon('regler', 18)}</span><div><b>${tn(n, '1 Server-Einstellung weicht vom Standard ab', '{n} Server-Einstellungen weichen vom Standard ab')}</b><small>${t('Alles, was in der App festgelegt wurde – mit „Standard“ einzeln zurücksetzen.')}</small></div>${icon('rechts', 18)}</a>` : ''}`;
+  markierungen();
 }
 
-/** Server-Einstellungen, die in der App festgelegt sind (Quelle db) – je Bereich, mit „Standard“ */
+/** Server-Einstellungen, die in der App festgelegt sind (Quelle db) – je Seite, mit „Standard“ */
 async function geaendertZeichnen(app, inhalt, signal) {
   await serverLaden(signal);
   const nachBereich = {};
   for (const [k, x] of Object.entries(serverStand?.einstellungen || {})) if (x.quelle === 'db' && FELD[k]) (nachBereich[FELD[k].bereich] ||= []).push(FELD[k]);
   const bs = BEREICHE.filter((b) => nachBereich[b.id]);
-  inhalt.innerHTML = bs.length ? bs.map((b) => karte(`${gruppeVon(b.gruppe).titel} › ${b.titel}`, nachBereich[b.id].map(serverFeld).join(''), `<a href="/einstellungen/${b.id}" data-link class="einst-karte-link">${t('Zum Bereich')} ${icon('rechts', 14)}</a>`)).join('')
+  inhalt.innerHTML = bs.length ? bs.map((b) => karte(pfadVon(b).replace(/^[^›]*› /, ''), nachBereich[b.id].map(serverFeld).join(''), `<a href="${adresse(b)}" data-link class="einst-karte-link">${t('Zur Seite')} ${icon('rechts', 14)}</a>`)).join('')
     : karte('', `<p class="einst-leer">${icon('haken', 20)}${t('Nichts verstellt – überall gilt der Standard oder die .env.')}</p>`);
   serverVerbinden(app, inhalt);
 }
 
+const ZEICHNER = { app: appZeichnen, speichern: speichernZeichnen, konto: kontoZeichnen, wiedergabe: wiedergabeZeichnen, ausgabe: ausgabeZeichnen, lautsprecher: lautsprecherZeichnen, plugins: pluginsZeichnen, bibliothek: bibliothekZeichnen, lautheit: lautheitZeichnen, region: regionZeichnen, geaendert: geaendertZeichnen, zugang: zugangZeichnen, raeume: raeumeZeichnen, downloads: downloadsZeichnen, heimnetz: heimnetzZeichnen, sicherung: sicherungZeichnen, system: systemZeichnen, geraet: geraetZeichnen, connect: connectZeichnen };
+
+/** Einen Teil zeichnen: bei mehreren Teilen mit eigener Zwischenüberschrift (und Geltung, wenn die Seite gemischt ist) */
+async function teilZeichnen(app, platz, b, mehrere, gemischt, signal) {
+  const zeichner = ZEICHNER[b.id] || ((a, i, s) => serverBereichZeichnen(a, i, b.id, s));
+  const kopf = `<span>${h(b.titel)}</span>${gemischt ? scopeChip(b.scope) : ''}<span class="einst-teil-chips">${kopfChips(b.id)}</span>`;
+  if (b.erweitert) {
+    platz.innerHTML = `<details class="einst-karte einst-erw einst-erw-teil"><summary><h2><span>${h(b.titel)}</span><em>${t('Erweitert')}</em>${icon('rechts', 16)}</h2></summary>${b.text ? `<p class="einst-karten-hinweis">${h(b.text)}</p>` : ''}<div class="einst-karten" data-teil-innen></div></details>`;
+    await zeichner(app, platz.querySelector('[data-teil-innen]'), signal);
+    return;
+  }
+  const innen = document.createElement('div');
+  innen.className = 'einst-teil-innen';
+  if (mehrere && !b.eigenerKopf) platz.insertAdjacentHTML('beforeend', `<div class="einst-teil einst-teil-kopf">${icon(b.icon, 14)}${kopf}</div>${b.text ? `<p class="einst-teil-text">${h(b.text)}</p>` : ''}`);
+  platz.appendChild(innen);
+  await zeichner(app, innen, signal);
+  if (mehrere) { const c = platz.querySelector('.einst-teil-chips'); if (c) c.innerHTML = kopfChips(b.id); }
+}
+
 export async function einstellungenAnsicht({ app, ziel, param, signal }) {
   const admin = app.ich.user.rolle === 'admin';
-  const sichtbar = BEREICHE.filter((b) => (!istServer(b) || admin) && (!b.nurNativ || nativ) && (!b.nurOs || app.ich.app.os) && (!b.nurOffline || offlineAn()));
+  const sichtbar = BEREICHE.filter(sichtbarFilter(app, admin));
+  const seiten = SEITEN.filter((s) => !s.versteckt && sichtbar.some((b) => b.seite === s.id));
   const gewaehlt = param?.[0] || '';
-  if (!gewaehlt) { await startZeichnen(app, ziel, admin, sichtbar, signal); leisteZeichnen(app); return; }
-  const alt = { persoenlich: 'konto', ausgabe_alt: 'ausgabe', dashboard: '' }[gewaehlt];
-  const b = bereichVon(gewaehlt) && sichtbar.includes(bereichVon(gewaehlt)) ? bereichVon(gewaehlt) : bereichVon(alt || 'wiedergabe');
-  // Bereich hier nicht verfügbar (z. B. Windows-Ausgabe im Browser, Server-Bereich ohne Admin): Adresse passend zur Seite
-  if (b.id !== gewaehlt) history.replaceState(history.state, '', '/einstellungen/' + b.id);
-  const g = gruppeVon(b.gruppe);
-  const punkt = (x) => `<a href="/einstellungen/${x.id}" data-link class="einst-punkt" data-b="${x.id}" ${x === b ? 'aria-current="page"' : ''}>${h(x.titel)}${x.zusatz ? `<small>${h(x.zusatz)}</small>` : ''}<i class="einst-pfeil">${icon('rechts', 16)}</i></a>`;
-  const gruppe = (gr) => {
-    const xs = sichtbar.filter((x) => x.gruppe === gr.id && !x.versteckt);
-    if (!xs.length) return '';
-    if (xs.length === 1) return `<a href="/einstellungen/${xs[0].id}" data-link class="einst-ober einzeln" data-b="${xs[0].id}" ${xs[0] === b ? 'aria-current="page"' : ''}>${icon(gr.icon, 17)}<span>${h(gr.titel)}</span></a>`;
-    const auf = gr.id === b.gruppe || !gr.server;
-    return `<button type="button" class="einst-ober" data-auf aria-expanded="${auf}">${icon(gr.icon, 17)}<span>${h(gr.titel)}</span>${icon('rechts', 15)}</button><div class="einst-unter" ${auf ? '' : 'hidden'}>${xs.map(punkt).join('')}</div>`;
-  };
-  const wann = SERVER[b.id] || b.id === 'geaendert' ? t('Änderungen sammeln sich unten in einer Leiste, bis du speicherst.') : g.scope === 'alle' ? '' : t('Wird sofort übernommen.');
-  const wo = g.scope === 'geraet' ? (app.ich.geraet_name ? t('Gilt nur hier („{name}“).', { name: h(app.ich.geraet_name) }) : t('Gilt nur auf diesem Gerät.')) : g.scope === 'konto' ? t('Gilt überall, wo du angemeldet bist.') : t('Gilt für alle Konten und Geräte.');
+  if (!gewaehlt) { await startZeichnen(app, ziel, admin, seiten, sichtbar, signal); leisteZeichnen(app); return; }
+  // Alte Adressen (/einstellungen/wiedergabe, /lautsprecher …) führen auf die neue Seite und springen zum Teil
+  const alt = { persoenlich: 'konto', ausgabe_alt: 'ausgabe', dashboard: '', hier: 'app', hoeren: 'teilen' }[gewaehlt] ?? gewaehlt;
+  let s = seiteVon(alt);
+  let tab = param?.[1] || '';
+  if (!s) {
+    const b0 = bereichVon(alt);
+    if (b0) { s = seiteVon(b0.seite); tab = b0.tab || tab; if (!springen && BEREICHE.filter((x) => x.seite === b0.seite).length > 1 && !b0.tab) springen = b0.id; }
+  }
+  if (s && s.id === 'geaendert' && !admin) s = null;
+  if (s && s.id !== 'geaendert' && !seiten.includes(s)) s = null;
+  if (!s) s = seiten[0];
+  const teileAlle = sichtbar.filter((b) => b.seite === s.id);
+  const reiter = teileAlle.filter((b) => b.tab);
+  if (reiter.length && !reiter.some((b) => b.tab === tab)) tab = reiter[0].tab;
+  const teile = reiter.length ? reiter.filter((b) => b.tab === tab) : teileAlle;
+  const soll = `/einstellungen/${s.id}${reiter.length && tab !== reiter[0].tab ? '/' + tab : ''}`;
+  if (location.pathname !== soll) history.replaceState(history.state, '', soll);
+  const sc = seitenScope(teileAlle);
+  const punkt = (x) => `<a href="/einstellungen/${x.id}" data-link class="einst-ober einzeln einst-flach" data-seite="${x.id}" ${x === s ? 'aria-current="page"' : ''}>${icon(x.icon, 17)}<span>${h(x.titel)}</span></a>`;
+  const hatServer = teileAlle.some(istServer);
+  const wann = hatServer ? t('Server-Einstellungen sammeln sich unten in einer Leiste, bis du speicherst.') : t('Wird sofort übernommen.');
+  const wo = sc === 'mix' ? t('Jeder Teil zeigt, für wen er gilt.') : sc === 'geraet' ? (app.ich.geraet_name ? t('Gilt nur hier („{name}“).', { name: h(app.ich.geraet_name) }) : t('Gilt nur auf diesem Gerät.')) : sc === 'konto' ? t('Gilt überall, wo du angemeldet bist.') : t('Gilt für alle Konten und Geräte.');
   ziel.innerHTML = `<div class="einst mit-bereich">
-    <aside class="einst-seite" aria-label="${h(t('Bereiche der Einstellungen'))}">
+    <aside class="einst-seite" aria-label="${h(t('Seiten der Einstellungen'))}">
       <a href="/einstellungen" data-link class="einst-titel">${t('Einstellungen')}</a>
       <div class="einst-suche">${icon('suche', 17)}<input type="search" data-einst-suche placeholder="${h(t('Einstellung suchen …'))}" aria-label="${h(t('Einstellung suchen'))}" autocomplete="off" enterkeyhint="search"></div>
       <div class="einst-treffer" data-einst-treffer hidden></div>
-      <nav data-einst-nav>${GRUPPEN.filter((x) => !x.server).map(gruppe).join('')}${admin ? `<div class="einst-gruppe">${t('Server · für alle')}</div>${GRUPPEN.filter((x) => x.server).map(gruppe).join('')}` : ''}</nav>
+      <nav data-einst-nav><div class="einst-gruppe">${t('Für mich')}</div>${seiten.filter((x) => !x.server).map(punkt).join('')}${admin ? `<div class="einst-gruppe">${t('Server · für alle')}</div>${seiten.filter((x) => x.server).map(punkt).join('')}` : ''}</nav>
     </aside>
     <section class="einst-inhalt">
       <a href="/einstellungen" data-link class="einst-zurueck">${icon('zurueckPfeil', 16)} ${t('Einstellungen')}</a>
-      <div class="einst-kopf"><div><h1>${h(b.titel)}</h1><p>${h(b.text)}</p><div class="einst-kopf-scope">${scopeChip(g.scope)}<span>${wo} ${wann}</span></div></div><div class="einst-chips" data-einst-chips></div></div>
-      <div class="einst-karten" data-einst-karten><div class="lade"></div></div>
+      <div class="einst-kopf"><div><h1>${h(s.titel)}</h1><p>${h(s.id === 'app' ? `${s.text} ${geraetBeschreibung(app)}` : s.text)}</p><div class="einst-kopf-scope">${sc === 'mix' ? '' : scopeChip(sc)}<span>${wo} ${wann}</span></div></div><div class="einst-chips" data-einst-chips></div></div>
+      ${reiter.length > 1 ? `<div class="einst-reiter" role="tablist">${reiter.map((b) => `<a href="/einstellungen/${s.id}${b === reiter[0] ? '' : '/' + b.tab}" data-link role="tab" class="einst-reiter-k" aria-selected="${b.tab === tab}">${icon(b.icon, 15)}${h(b.titel)}</a>`).join('')}</div>` : ''}
+      <div class="einst-karten" data-einst-karten>${teile.map((b) => `<div class="einst-teilbereich" data-teil="${b.id}"></div>`).join('')}</div>
     </section>
   </div>`;
-  ziel.querySelectorAll('[data-auf]').forEach((k) => k.addEventListener('click', () => { const zu = k.getAttribute('aria-expanded') === 'true'; k.setAttribute('aria-expanded', String(!zu)); k.nextElementSibling.hidden = zu; }));
   sucheVerbinden(app, ziel, admin);
   const inhalt = ziel.querySelector('[data-einst-karten]');
-  const zeichner = { app: appZeichnen, speichern: speichernZeichnen, konto: kontoZeichnen, wiedergabe: wiedergabeZeichnen, ausgabe: ausgabeZeichnen, lautsprecher: lautsprecherZeichnen, plugins: pluginsZeichnen, bibliothek: bibliothekZeichnen, lautheit: lautheitZeichnen, region: regionZeichnen, geaendert: geaendertZeichnen, zugang: zugangZeichnen, raeume: raeumeZeichnen, downloads: downloadsZeichnen, heimnetz: heimnetzZeichnen, sicherung: sicherungZeichnen, system: systemZeichnen, geraet: geraetZeichnen, connect: connectZeichnen }[b.id]
-    || ((a, i, s) => serverBereichZeichnen(a, i, b.id, s));
-  await zeichner(app, inhalt, signal);
+  const mehrere = teile.length > 1;
+  await Promise.all(teile.map((b) => teilZeichnen(app, inhalt.querySelector(`[data-teil="${b.id}"]`), b, mehrere, sc === 'mix', signal).catch((e) => { if (e?.name !== 'AbortError') inhalt.querySelector(`[data-teil="${b.id}"]`).innerHTML = karte('', `<p class="einst-leer">${h(e.message)}</p>`); })));
   if (signal?.aborted) return;
-  ziel.querySelector('[data-einst-chips]').innerHTML = kopfChips(b.id);
+  // Querverweise auf dieselbe Seite (und denselben Reiter) sind überflüssig
+  inhalt.querySelectorAll('[data-quer]').forEach((q) => { const b = bereichVon(q.dataset.quer); if (b && b.seite === s.id && (!b.tab || b.tab === tab)) q.remove(); });
+  if (!mehrere) ziel.querySelector('[data-einst-chips]').innerHTML = kopfChips(teile[0]?.id);
   leisteZeichnen(app);
   zuZeileSpringen(inhalt);
 }
