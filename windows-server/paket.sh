@@ -9,7 +9,8 @@ HIER="$(cd "$(dirname "$0")" && pwd)"
 TMP="$(mktemp -d)"
 mkdir -p "$ZIEL"
 laden() { echo "lade $1"; curl -fsSL --retry 3 -o "$2" "$1"; }
-auspacken() { mkdir -p "$2"; unzip -q -o "$1" -d "$2"; }
+# Auspacken mit Python: unzip gibt es in der Git-Bash der GitHub-Windows-Rechner nicht mehr
+auspacken() { mkdir -p "$2"; python -c "import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])" "$(cygpath -w "$1")" "$(cygpath -w "$2")"; }
 # SHA-256 gegen die Angabe des Herstellers prüfen (fehlt die Angabe: Warnung statt Abbruch)
 pruefen() {
   if [ -z "$2" ]; then echo "::warning title=Paket::keine Prüfsumme für $(basename "$1") – ungeprüft übernommen"; return 0; fi
@@ -82,7 +83,7 @@ laden "https://www.python.org/ftp/python/$PYV/python-$PYV-embed-amd64.zip" "$TMP
 auspacken "$TMP/python.zip" "$ZIEL/python"
 python -m pip download --quiet --only-binary=:all: --platform win_amd64 --python-version 3.12 numpy -d "$TMP/raeder"
 mkdir -p "$ZIEL/python/Lib/site-packages"
-for r in "$TMP/raeder/"*.whl; do unzip -q -o "$r" -d "$ZIEL/python/Lib/site-packages"; done
+for r in "$TMP/raeder/"*.whl; do auspacken "$r" "$ZIEL/python/Lib/site-packages"; done
 PTH="$(ls "$ZIEL/python/"python*._pth)"
 printf 'python312.zip\r\n.\r\nLib\\site-packages\r\nimport site\r\n' > "$PTH"
 
