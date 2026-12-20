@@ -21,6 +21,9 @@ on:
       - 'app/includes/fernsteuerung.php'
       - 'app/includes/api_bibliothek.php'
       - 'tests/rueckblick_test.php'
+      - 'app/includes/geraete.php'
+      - 'app/includes/auth.php'
+      - 'tests/geraete_test.php'
       - '.github/workflows/editionen.yml'
   workflow_dispatch:
 
@@ -84,3 +87,5 @@ jobs:
         run: php tests/editor_test.php
       - name: Listening history (rediscover, year in review, continue from another device)
         run: php tests/rueckblick_test.php
+      - name: Devices (same device after a new login, app ids, names)
+        run: php tests/geraete_test.php

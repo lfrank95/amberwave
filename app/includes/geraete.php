@@ -30,10 +30,55 @@ function geraet_cookie_hash(bool $anlegen = true): ?string
     return hash('sha256', $roh);
 }
 
+/**
+ * Feste Kennung der Amberwave-Apps (Android-App, Windows Client) aus der Kennzeile „aw-geraet/<hex>“: bleibt gleich, auch wenn
+ * Cookies verloren gehen oder sich die Adresse des Servers ändert (Heimnetz ↔ unterwegs) – so wird eine neue Anmeldung auf
+ * demselben Gerät nicht zu einem weiteren Gerät. Browser haben keine; dort zählt das Cookie „geraet“.
+ */
+function geraet_app_hash(?string $ua = null): ?string
+{
+    $ua ??= (string) ($_SERVER['HTTP_USER_AGENT'] ?? '');
+    return preg_match('~\baw-geraet/([a-f0-9]{32,64})\b~', $ua, $m) ? hash('sha256', 'app-geraet|' . $m[1]) : null;
+}
+
+/**
+ * Gerät dieses Aufrufs für ein Konto: zuerst über die App-Kennung, sonst über das Cookie. Hat ein Gerät bisher nur das
+ * Cookie (vor der App-Kennung angelegt), bekommt es jetzt die App-Kennung – es bleibt dasselbe Gerät.
+ * Liefert ['id' => …, 'beendet_am' => …] oder null.
+ */
+function geraet_dieses(int $userId, bool $cookieAnlegen): ?array
+{
+    $app = geraet_app_hash();
+    $cookie = geraet_cookie_hash($cookieAnlegen && $app === null);
+    if ($app !== null) {
+        $z = db_zeile('SELECT id, beendet_am FROM nutzer_geraete WHERE user_id = :u AND geraet_hash = :h', ['u' => $userId, 'h' => $app]);
+        if ($z) {
+            return $z;
+        }
+        if ($cookie !== null) {
+            $alt = db_zeile('SELECT id, beendet_am FROM nutzer_geraete WHERE user_id = :u AND geraet_hash = :h', ['u' => $userId, 'h' => $cookie]);
+            if ($alt) {
+                db_tun('UPDATE nutzer_geraete SET geraet_hash = :h WHERE id = :id', ['h' => $app, 'id' => $alt['id']]);
+                return $alt;
+            }
+        }
+        return null;
+    }
+    return $cookie !== null ? db_zeile('SELECT id, beendet_am FROM nutzer_geraete WHERE user_id = :u AND geraet_hash = :h', ['u' => $userId, 'h' => $cookie]) : null;
+}
+
 function geraet_name_aus_ua(string $ua): string
 {
+    // Amberwave Android-App: „… Android 14; Pixel 8 Build/… AmberwaveAndroid/0.9.1 …“ → „Pixel 8 · Android-App“
+    if (stripos($ua, 'AmberwaveAndroid/') !== false) {
+        $modell = preg_match('~Android [\d.]+; (?:[a-z]{2}(?:[-_][A-Z]{2})?; )?([^;)]+?)(?: Build/[^;)]*)?[;)]~', $ua, $m) ? trim($m[1]) : '';
+        if ($modell === '' || strcasecmp($modell, 'K') === 0 || stripos($modell, 'wv') === 0) {
+            $modell = '';
+        }
+        return $modell !== '' ? mb_substr($modell, 0, 60) . ' · ' . t('Android-App') : t('Android-App');
+    }
     // Amberwave Windows Client: „AmberwaveClient/0.3.0 (COMPUTERNAME)“
-    if (preg_match('~AmberwaveClient/[\d.]+(?: \(([A-Za-z0-9._-]{1,40})\))?~', $ua, $m)) {
+    if (preg_match('~AmberwaveClient/[\w.-]+(?: \(([A-Za-z0-9._-]{1,40})\))?~', $ua, $m)) {
         return !empty($m[1]) ? $m[1] . ' · Windows Client' : 'Windows Client';
     }
     $browser = 'Browser';
@@ -72,10 +117,11 @@ function geraete_begrenzen(array $user, int $behalten_id): void
 function geraet_registrieren(array $user): int
 {
     $uid = (int) $user['id'];
-    $hash = geraet_cookie_hash();
     $name = mb_substr(geraet_name_aus_ua((string) ($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 120);
     $ip = mb_substr(client_ip(), 0, 64);
-    $id = (int) db_wert('SELECT id FROM nutzer_geraete WHERE user_id = :u AND geraet_hash = :h', ['u' => $uid, 'h' => $hash]);
+    $vorhanden = geraet_dieses($uid, true);
+    $id = $vorhanden ? (int) $vorhanden['id'] : 0;
+    $hash = geraet_app_hash() ?? geraet_cookie_hash();
     if ($id) {
         db_tun("UPDATE nutzer_geraete SET beendet_am = NULL, ende_grund = NULL, zuletzt_am = NOW(), name = :n, ip = :ip WHERE id = :id",
             ['n' => $name, 'ip' => $ip, 'id' => $id]);
@@ -109,11 +155,10 @@ function geraet_aktiv(int $userId, int $geraetId): bool
  */
 function geraet_fuer_remember(int $userId, ?int $tokenGeraet): int|false|null
 {
-    $hash = geraet_cookie_hash(false);
-    if ($hash === null) {
+    if (geraet_app_hash() === null && geraet_cookie_hash(false) === null) {
         return false;
     }
-    $z = db_zeile('SELECT id, beendet_am FROM nutzer_geraete WHERE user_id = :u AND geraet_hash = :h', ['u' => $userId, 'h' => $hash]);
+    $z = geraet_dieses($userId, false);
     if ($z && $z['beendet_am'] !== null) {
         return false;
     }

@@ -136,7 +136,12 @@ class MainActivity : ComponentActivity() {
                 if (neu == null) { startseite(alt); return@runOnUiThread }
                 val cm = CookieManager.getInstance()
                 // Anmeldung mitnehmen – als HttpOnly-Cookie, damit die Seite es nicht lesen kann
-                cm.getCookie(alt)?.split(";")?.forEach { cm.setCookie(neu, it.trim() + "; Path=/; HttpOnly") }
+                // getCookie liefert nur Name=Wert – ohne Ablaufdatum würden daraus Sitzungs-Cookies, die beim nächsten Start der App
+                // fehlen (Anmeldung weg, und der Server sähe ein neues Gerät). Die Sitzung selbst bleibt eine Sitzung.
+                cm.getCookie(alt)?.split(";")?.map { it.trim() }?.filter { it.isNotEmpty() }?.forEach {
+                    val dauer = if (it.startsWith("amberwave=")) "" else "; Max-Age=34560000"
+                    cm.setCookie(neu, "$it; Path=/; HttpOnly$dauer")
+                }
                 cm.flush()
                 Einstellungen.server = neu
                 serverLaden()
@@ -163,7 +168,7 @@ class MainActivity : ComponentActivity() {
             allowContentAccess = false
             setSupportMultipleWindows(false)
             cacheMode = WebSettings.LOAD_DEFAULT
-            userAgentString = userAgentString + " AmberwaveAndroid/" + BuildConfig.VERSION_NAME
+            userAgentString = userAgentString + " AmberwaveAndroid/" + BuildConfig.VERSION_NAME + " aw-geraet/" + Einstellungen.geraetId
         }
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)

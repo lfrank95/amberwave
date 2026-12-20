@@ -138,14 +138,26 @@ jobs:
           $w.WriteLine("meta`tMit Cover`tAmberwave Testchor`tTest-Album`t$cover")
           $w.WriteLine("fenster`t$([int64]$np.MainWindowHandle)")
           $w.Flush()
-          $lesen = $p.StandardOutput.ReadLineAsync()
-          if (-not $lesen.Wait(15000)) { Write-Host "::error title=Vorschau::keine Antwort auf das Fenster"; $p.Kill(); exit 1 }
-          Write-Host "Vorschau: $($lesen.Result)"
-          if ($lesen.Result -like 'vorschau*fehler*') { Write-Host "::warning title=Vorschau::$($lesen.Result) – der Client nimmt dann seine eigene Vorschau" }
-          elseif ($lesen.Result -ne "vorschau`tan") { Write-Host "::error title=Vorschau::unerwartet: $($lesen.Result)"; $p.Kill(); exit 1 }
+          # Zeilen lesen, bis eine mit „vorschau“ kommt; „cover …“-Zeilen sammeln (ok = Cover als WinRT-Strom an Windows übergeben)
+          $covers = @()
+          $naechste = {
+            param($ms)
+            while ($true) {
+              $l = $p.StandardOutput.ReadLineAsync()
+              if (-not $l.Wait($ms)) { return $null }
+              if ($l.Result -like 'cover*') { $script:covers += $l.Result; continue }
+              return $l.Result
+            }
+          }
+          $z = & $naechste 15000
+          if ($null -eq $z) { Write-Host "::error title=Vorschau::keine Antwort auf das Fenster"; $p.Kill(); exit 1 }
+          Write-Host "Vorschau: $z · Cover: $($covers -join ', ')"
+          if ($z -like 'vorschau*fehler*') { Write-Host "::warning title=Vorschau::$z – der Client nimmt dann seine eigene Vorschau" }
+          elseif ($z -ne "vorschau`tan") { Write-Host "::error title=Vorschau::unerwartet: $z"; $p.Kill(); exit 1 }
+          if (-not ($covers -contains "cover`tok") -or ($covers -contains "cover`tfehler")) { Write-Host "::error title=Medienfeld::Cover ließ sich nicht übergeben ($($covers -join ', '))"; $p.Kill(); exit 1 }
           $w.WriteLine("zustand`tpause"); $w.WriteLine("knoepfe`t0`t1"); $w.WriteLine("fenster`t0"); $w.Flush()
-          $lesen = $p.StandardOutput.ReadLineAsync()
-          if (-not $lesen.Wait(10000) -or $lesen.Result -ne "vorschau`taus") { Write-Host "::error title=Vorschau::Abmelden ohne Antwort ($($lesen.Result))"; $p.Kill(); exit 1 }
+          $z = & $naechste 10000
+          if ($z -ne "vorschau`taus") { Write-Host "::error title=Vorschau::Abmelden ohne Antwort ($z)"; $p.Kill(); exit 1 }
           $np | Stop-Process -Force -ErrorAction SilentlyContinue
           if ($p.HasExited) { Write-Host "::error title=Medienfeld::abgestürzt nach der Vorschau (Code $($p.ExitCode))"; exit 1 }
           $w.Close()

@@ -8,6 +8,7 @@
 // Album abspielen …) ans Ziel schickt. Der Player selbst (this) bleibt immer der lokale – Befehle, die bei uns
 // ankommen, und alles Interne laufen ungestört lokal.
 import { api } from './api.js';
+import { android } from './android.js';
 import { h, icon, toast } from './ui.js';
 // Klang-Blatt fürs Heimnetz (nur Admins, selten): erst beim Aufruf laden
 const klangBlattOeffnen = (app, z) => import('./heimnetz.js').then((m) => m.klangBlattOeffnen(app, z));
@@ -432,7 +433,7 @@ export class Fernsteuerung extends EventTarget {
     const versatz = n > LISTE_MAX ? Math.max(0, Math.min(p.index - 100, n - LISTE_MAX)) : 0;
     this._versatz = versatz;
     return {
-      art: p.nativ ? 'windows' : standalone ? 'pwa' : 'browser',
+      art: p.nativ ? 'windows' : android ? 'android' : standalone ? 'pwa' : 'browser',
       mobil: !!p.mobil, sichtbar: !document.hidden,
       aktiviert: ua ? !!ua.hasBeenActive : !!p._gespielt,
       spielt: !!p.spielt, pos: Math.round((p.zeit || 0) * 10) / 10, dauer: Math.round((p.dauer || 0) * 10) / 10,
@@ -575,7 +576,7 @@ export class Fernsteuerung extends EventTarget {
       else if (g.heim && z?.art === 'cast') info = `<small${z?.spielt && z.titel ? ' class="gut"' : ''}>${z?.spielt && z.titel ? `▶ ${h(z.titel)} · ` : ''}Google Cast${z.eingang && z.eingang !== 'Amberwave' ? ` · ${t('läuft: {was}', { was: h(z.eingang) })}` : ''}${g.klang === 'effekte' ? ` · ${t('Effekte')}` : ''}</small>`;
       else if (g.heim) info = `<small${z?.spielt && z.titel ? ' class="gut"' : ''}>${z?.spielt && z.titel ? `▶ ${h(z.titel)} · ` : ''}DLNA${z?.steuerung ? ` · ${z.an === false ? t('Standby') : z.an ? t('an') : ''}${z.an && z.eingang ? ` · ${h(z.eingang)}` : ''}` : ''}${g.klang === 'effekte' ? ` · ${t('Effekte')}` : ''}</small>`;
       else if (z?.spielt && z.titel) info = `<small class="gut">▶ ${h(z.titel)}${z.kuenstler ? ` · ${h(z.kuenstler)}` : ''}</small>`;
-      else info = `<small>${z?.art === 'windows' ? 'Windows Client' : z?.art === 'pwa' ? 'App' : 'Browser'}${z?.titel ? ` · ${t('pausiert')} · ${h(z.titel)}` : ` · ${t('bereit')}`}</small>`;
+      else info = `<small>${z?.art === 'windows' ? 'Windows Client' : z?.art === 'android' ? t('Android-App') : z?.art === 'pwa' ? 'App' : 'Browser'}${z?.titel ? ` · ${t('pausiert')} · ${h(z.titel)}` : ` · ${t('bereit')}`}</small>`;
       const marke = an ? (g.ich ? t('spielt hier') : t('du steuerst')) : g.steuert === ich ? t('steuert dich') : g.gesteuert_von.length ? t('gesteuert') : '';
       const vol = g.ich ? this.p.einst.lautstaerke : z?.vol;
       const volAn = g.online && (g.ich || g.steuerbar) && typeof vol === 'number';

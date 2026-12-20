@@ -12,7 +12,7 @@ import { eqNormal, eqWirksam } from './eq.js';
 import { netzweg } from './netzweg.js';
 import { nativ, NativAudio } from './nativ.js';
 import { offline } from './offline.js';
-import { androidPlayer } from './android.js';
+import { android, androidPlayer } from './android.js';
 import { t } from './i18n.js';
 
 const ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
@@ -188,6 +188,7 @@ export class Player extends EventTarget {
       const r = document.querySelector('.player .player-titel')?.getBoundingClientRect();
       let cover = '';
       try { if (tr?.album?.cover) cover = new URL(tr.album.cover.replace(/g=\d+/, 'g=600'), location.href).href; } catch (e) { /* ohne */ }
+      melden.cover = cover;
       try {
         nativ.medien({
           titel: tr?.titel || '', kuenstler: tr ? kuenstlerText(tr.kuenstler) : '', album: tr?.album?.titel || '', cover,
@@ -198,10 +199,29 @@ export class Player extends EventTarget {
         });
       } catch (e) { /* älterer Client */ }
     };
-    for (const e of ['track', 'zustand', 'liste']) this.addEventListener(e, () => melden(true));
+    // Cover für Medienfeld, Sperrbildschirm und Taskleisten-Vorschau: hier holen (mit der Anmeldung der Seite, von jeder
+    // Adresse) und als JPEG an den Client – Windows liest nicht jedes Format (WebP) zuverlässig
+    let coverGesendet = '';
+    const coverSenden = async () => {
+      const url = melden.cover;
+      if (!url || url === coverGesendet || !nativ.medienCover) return;
+      coverGesendet = url;
+      try {
+        const r = await fetch(url, { credentials: 'include' });
+        if (!r.ok) throw new Error(String(r.status));
+        const bild = await createImageBitmap(await r.blob());
+        const f = Math.min(1, 800 / Math.max(bild.width, bild.height));
+        const c = new OffscreenCanvas(Math.max(1, Math.round(bild.width * f)), Math.max(1, Math.round(bild.height * f)));
+        c.getContext('2d').drawImage(bild, 0, 0, c.width, c.height);
+        bild.close?.();
+        const jpeg = await c.convertToBlob({ type: 'image/jpeg', quality: 0.92 });
+        if (url === melden.cover) nativ.medienCover(url, new Uint8Array(await jpeg.arrayBuffer()));
+      } catch (e) { coverGesendet = ''; }
+    };
+    for (const e of ['track', 'zustand', 'liste']) this.addEventListener(e, () => { melden(true); coverSenden(); });
     this.addEventListener('zeit', () => melden(false));
     window.addEventListener('resize', () => melden(false));
-    setTimeout(() => melden(true), 500);
+    setTimeout(() => { melden(true); coverSenden(); }, 500);
   }
 
   /** Windows-Client: nächsten Titel vormerken (lückenlos), Medientasten, Meldungen der Engine */
@@ -1345,7 +1365,7 @@ export class Player extends EventTarget {
   statusInfo() {
     const m = this.modus || {};
     const ua = navigator.userAgent;
-    const browser = this.nativ ? null : /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Firefox\//.test(ua) ? 'Firefox'
+    const browser = this.nativ ? null : android ? t('Android-App') : /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /Firefox\//.test(ua) ? 'Firefox'
       : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : 'Browser';
     const lh = this.lautheitFuer(this.track);
     const bitgenau = this.nativ ? !!this.audio.bitgenau : m.art === 'original' && (!m.lueckenlos || !!this.motor?.aktuell?.bitgenau) && !this.raumklang?.angeschlossen && !(lh?.db);

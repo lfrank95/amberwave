@@ -25,6 +25,19 @@ object Einstellungen {
         get() = p.getString("ausweis", "") ?: ""
         set(v) = p.edit().putString("ausweis", v).apply()
 
+    /**
+     * Feste Kennung dieses Geräts für den Server (in der Kennzeile als „aw-geraet/…“): eine neue Anmeldung – auch nach
+     * verlorenen Cookies oder unter einer anderen Serveradresse – bleibt so dasselbe Gerät statt eines neuen in der Liste.
+     */
+    val geraetId: String
+        get() {
+            p.getString("geraet_id", null)?.takeIf { Regex("^[a-f0-9]{32}$").matches(it) }?.let { return it }
+            val b = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+            val neu = b.joinToString("") { "%02x".format(it) }
+            p.edit().putString("geraet_id", neu).commit()
+            return neu
+        }
+
     var nurWlan: Boolean
         get() = p.getBoolean("nur_wlan", false)
         set(v) = p.edit().putBoolean("nur_wlan", v).apply()

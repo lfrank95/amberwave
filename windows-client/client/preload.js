@@ -18,6 +18,7 @@ if (info && info.erlaubt) {
     aufTaste: (f) => { tasten.add(f); return () => tasten.delete(f); },
     // Was gerade läuft – für das Windows-Medienfeld und die Taskleisten-Vorschau
     medien: (info) => ipcRenderer.send('medien', info),
+    medienCover: (url, jpeg) => ipcRenderer.send('medien-cover', String(url), jpeg),
     geraete: () => ipcRenderer.invoke('geraete'),
     ausgabeLesen: () => ipcRenderer.invoke('ausgabe-lesen'),
     ausgabeSetzen: (w) => ipcRenderer.send('ausgabe-setzen', w),

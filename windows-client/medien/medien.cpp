@@ -601,6 +601,7 @@ static void befehl(const std::string &zeile) {
       m->Release();
     }
     IInspectableX *bild = coverLaden(breit(f[4]));
+    if (!f[4].empty()) melden(bild ? "cover\tok" : "cover\tfehler");
     anzeige->put_Thumbnail(bild);
     if (bild) bild->Release();
     anzeige->Update();

@@ -253,6 +253,10 @@ function einstSpeichern() {
     fs.writeFileSync(EINST_DATEI, JSON.stringify(einst, null, 2));
   } catch (e) { console.error('Einstellungen nicht gespeichert', e); }
 }
+// Feste Kennung dieses Clients für den Server („aw-geraet/…“ in der Kennzeile): eine neue Anmeldung – auch unter einer anderen
+// Serveradresse oder nach gelöschten Cookies – bleibt dasselbe Gerät in der Geräteliste statt eines neuen
+if (!/^[a-f0-9]{32}$/.test(String(einst.geraet_id || ''))) { einst.geraet_id = require('crypto').randomBytes(16).toString('hex'); einstSpeichern(); }
+app.userAgentFallback = `${app.userAgentFallback} aw-geraet/${einst.geraet_id}`;
 // Sprache: einst.sprache = 'de' | 'en' | 'auto' (auto: Windows-Sprache). Chromium-eigene Menüs (Kopieren/Einfügen …) folgen
 // der gewählten Sprache nach einem Neustart des Clients.
 i18n.init({ gespeichert: () => einst.sprache, system: () => app.getLocale() });
@@ -1090,6 +1094,8 @@ function medienMeldung(z) {
     medienSchreiben(['texte', t('Vorheriger Titel'), t('Abspielen'), t('Pause'), t('Nächster Titel')].join('\t'));
     medienAnMedienfeld(medienStand, null);
     medienFenster();
+  } else if (art === 'cover') {
+    if (a === 'fehler') log.schreiben('WARN', 'Medienfeld: Cover-Datei ließ sich nicht an Windows übergeben');
   } else if (art === 'vorschau') {
     // „an“: Vorschau mit Cover übernimmt; „aus“/„fehler“: Electrons eigene Vorschau (Fensterausschnitt) wieder
     const an = a === 'an';
@@ -1117,27 +1123,29 @@ function medienSchreiben(zeile) {
 /** Cover für das Medienfeld: mit der Anmeldung der Web-App vom eigenen Server holen und als Datei ablegen */
 function coverHolen(url) {
   return new Promise((ok) => {
-    if (!url || !erlaubt(url)) { ok(''); return; }
+    if (!url || !erlaubt(url)) { log.schreiben('INFO', 'Medienfeld-Cover: Adresse nicht vom eingerichteten Server – Cover kommt von der Oberfläche'); ok(''); return; }
     let fertig = false;
-    const ende = (w) => { if (!fertig) { fertig = true; ok(w); } };
+    const ende = (w, grund) => { if (!fertig) { fertig = true; if (!w && grund) log.schreiben('WARN', `Medienfeld-Cover nicht geladen: ${grund}`); ok(w); } };
     try {
       const r = net.request({ url, session: session.defaultSession, useSessionCookies: true });
+      r.setHeader('Accept', 'image/jpeg,image/png;q=0.9');   // kein WebP: Sperrbildschirm und Vorschau lesen es nicht sicher
       const teile = [];
       let groesse = 0;
       r.on('response', (antwort) => {
-        if (antwort.statusCode !== 200 || !/^image\//.test(String(antwort.headers['content-type'] || ''))) { ende(''); return; }
+        const typ = String([].concat(antwort.headers['content-type'] || '')[0] || '');
+        if (antwort.statusCode !== 200 || !/^image\/(jpeg|png)/.test(typ)) { ende('', `HTTP ${antwort.statusCode}, ${typ || 'ohne Typ'}`); return; }
         antwort.on('data', (d) => { groesse += d.length; if (groesse > 8 * 1024 * 1024) { ende(''); try { r.abort(); } catch (e) { /* egal */ } } else teile.push(d); });
         antwort.on('end', () => {
           if (fertig) return;
           const datei = path.join(app.getPath('userData'), `medien-cover-${coverNr % 2}.bild`);
-          fs.writeFile(datei, Buffer.concat(teile), (e) => ende(e ? '' : datei));
+          fs.writeFile(datei, Buffer.concat(teile), (e) => ende(e ? '' : datei, e?.message));
         });
-        antwort.on('error', () => ende(''));
+        antwort.on('error', (e) => ende('', e?.message || 'Lesefehler'));
       });
-      r.on('error', () => ende(''));
-      setTimeout(() => { if (!fertig) { ende(''); try { r.abort(); } catch (e) { /* egal */ } } }, 15000);
+      r.on('error', (e) => ende('', e?.message || 'Netzfehler'));
+      setTimeout(() => { if (!fertig) { ende('', 'Zeitüberschreitung'); try { r.abort(); } catch (e) { /* egal */ } } }, 15000);
       r.end();
-    } catch (e) { ende(''); }
+    } catch (e) { ende('', e?.message); }
   });
 }
 
@@ -1146,12 +1154,29 @@ async function medienMeta(s) {
   if (kennung === metaKennung) return;
   metaKennung = kennung;
   const nr = ++coverNr;
-  let datei = '';
-  if (s.cover && s.cover === coverUrl && coverDatei && fs.existsSync(coverDatei)) datei = coverDatei;
-  else if (s.cover) { datei = await coverHolen(s.cover); if (datei) { coverUrl = s.cover; coverDatei = datei; } }
-  if (nr !== coverNr) return;   // inzwischen ein anderer Titel
-  medienSchreiben(['meta', s.titel, s.kuenstler, s.album, datei].join('\t'));
+  const zeile = (datei) => medienSchreiben(['meta', s.titel, s.kuenstler, s.album, datei].join('\t'));
+  if (!s.cover || (s.cover === coverUrl && coverDatei && fs.existsSync(coverDatei))) { zeile(s.cover ? coverDatei : ''); return; }
+  // Titel sofort, das Cover hinterher – von der Oberfläche („medien-cover“, die hat die Anmeldung und jede Adresse) oder hier geholt
+  zeile('');
+  const datei = await coverHolen(s.cover);
+  if (!datei || nr !== coverNr || coverUrl === s.cover) return;   // anderer Titel inzwischen, oder die Oberfläche war schneller
+  coverUrl = s.cover; coverDatei = datei;
+  zeile(datei);
 }
+
+/** Cover von der Oberfläche (schon als JPEG umgerechnet): ablegen und, wenn es zum laufenden Titel gehört, ans Medienfeld */
+ipcMain.on('medien-cover', (e, url, daten) => {
+  if (!erlaubt(e.senderFrame?.url || '') || typeof url !== 'string' || url.length > 2000) return;
+  const b = daten instanceof Uint8Array ? Buffer.from(daten.buffer, daten.byteOffset, daten.byteLength) : null;
+  if (!b || b.length < 100 || b.length > 8 * 1024 * 1024 || b[0] !== 0xff || b[1] !== 0xd8) return;   // nur JPEG
+  const datei = path.join(app.getPath('userData'), `medien-cover-o${coverNr % 2}.bild`);
+  fs.writeFile(datei, b, (err) => {
+    if (err) return;
+    coverUrl = url; coverDatei = datei;
+    const s = medienStand;
+    if (s.cover === url && s.zustand !== 'aus' && medienBereit) medienSchreiben(['meta', s.titel, s.kuenstler, s.album, datei].join('\t'));
+  });
+});
 
 function medienAnMedienfeld(s, alt) {
   if (!medienBereit) return;

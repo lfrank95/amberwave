@@ -19,7 +19,8 @@ object Netz {
 
     /** Kennung wie die Oberfläche (der Server ordnet Gerät und Sitzung darüber zu) */
     fun kennung(): String {
-        if (agent.isEmpty()) agent = runCatching { WebSettings.getDefaultUserAgent(app) }.getOrDefault("Mozilla/5.0 (Linux; Android)") + " AmberwaveAndroid/" + BuildConfig.VERSION_NAME
+        if (agent.isEmpty()) agent = runCatching { WebSettings.getDefaultUserAgent(app) }.getOrDefault("Mozilla/5.0 (Linux; Android)") + " AmberwaveAndroid/" + BuildConfig.VERSION_NAME +
+            (runCatching { Einstellungen.geraetId }.getOrNull()?.let { " aw-geraet/$it" } ?: "")
         return agent
     }
 

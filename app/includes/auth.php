@@ -183,12 +183,13 @@ function login_bekannte_ip(string $name, string $ip): bool
 function login_bekanntes_geraet(string $name): bool
 {
     $roh = (string) ($_COOKIE['geraet'] ?? '');
-    if ($roh === '' || !preg_match('/^[a-f0-9]{32,128}$/', $roh)) {
+    $app = function_exists('geraet_app_hash') ? geraet_app_hash() : null;
+    if ($app === null && ($roh === '' || !preg_match('/^[a-f0-9]{32,128}$/', $roh))) {
         return false;
     }
     try {
-        return (bool) db_wert('SELECT 1 FROM nutzer_geraete g JOIN users u ON u.id = g.user_id WHERE g.geraet_hash = :h AND (u.benutzername = :a OR u.email = :b) LIMIT 1',
-            ['h' => hash('sha256', $roh), 'a' => $name, 'b' => $name]);
+        return (bool) db_wert('SELECT 1 FROM nutzer_geraete g JOIN users u ON u.id = g.user_id WHERE g.geraet_hash IN (:h, :h2) AND (u.benutzername = :a OR u.email = :b) LIMIT 1',
+            ['h' => $roh !== '' ? hash('sha256', $roh) : '-', 'h2' => $app ?? '-', 'a' => $name, 'b' => $name]);
     } catch (Throwable $e) {
         return false;
     }
