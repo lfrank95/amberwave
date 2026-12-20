@@ -162,6 +162,17 @@ jobs:
           $w.WriteLine("probe`t$([int64]$np.MainWindowHandle)"); $w.Flush()
           $z = & $naechste 10000
           Write-Host "::notice title=DWM-Probe::$z (Attribut Iconic, Attribut Bitmap, Vorschaubild setzen)"
+          # Fenster-Modul (Cover als Taskleisten-Vorschau im Client): lädt es in Node, gibt es seine Funktionen, nimmt Windows die Einstellung an?
+          $mod = (Get-ChildItem "$env:RUNNER_TEMP\ordner" -Recurse -Filter 'amberwave-fenster.node' | Select-Object -First 1).FullName
+          if (-not $mod) { Write-Host "::error title=Fenster-Modul::fehlt im Paket"; exit 1 }
+          $env:AW_MOD = $mod; $env:AW_HWND = [string][int64]$np.MainWindowHandle
+          $js = "const m = require(process.env.AW_MOD); const b = Buffer.alloc(8); b.writeBigUInt64LE(BigInt(process.env.AW_HWND)); " +
+                "const r = { funktionen: Object.keys(m).sort().join(','), an: m.iconisch(b, true), aus: m.iconisch(b, false), falsch: m.iconisch(Buffer.alloc(8), true) }; console.log(JSON.stringify(r));"
+          $erg = node -e $js
+          Write-Host "Fenster-Modul: $erg"
+          $r = $erg | ConvertFrom-Json
+          if ($r.funktionen -ne 'iconisch,livebild,neu,vorschaubild' -or $r.an -ne 0 -or $r.aus -ne 0 -or $r.falsch -eq 0) { Write-Host "::error title=Fenster-Modul::$erg"; exit 1 }
+          Write-Host "::notice title=Fenster-Modul::lädt, Windows nimmt die Vorschau-Einstellung an"
           $np | Stop-Process -Force -ErrorAction SilentlyContinue
           if ($p.HasExited) { Write-Host "::error title=Medienfeld::abgestürzt nach der Vorschau (Code $($p.ExitCode))"; exit 1 }
           $w.Close()

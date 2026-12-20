@@ -930,7 +930,7 @@ function fensterSicherstellen() {
   fenster.once('ready-to-show', () => { if (!versteckt) { fenster.show(); fensterGezeigt = true; } });
   // neues Fenster: Taskleisten-Knöpfe und Vorschau neu setzen (beim Zeigen – erst dann hat es einen Taskleisten-Knopf)
   knoepfeKennung = null; clipKennung = null;
-  fenster.on('show', () => { knoepfeKennung = null; clipKennung = null; setTimeout(() => { vorschauAktualisieren(); medienFenster(); }, 300); });
+  fenster.on('show', () => { knoepfeKennung = null; clipKennung = null; setTimeout(() => { vorschauCover(); vorschauAktualisieren(); medienFenster(); }, 300); });
   fenster.on('hide', () => medienFenster());
   fenster.on('closed', () => medienSchreiben('fenster\t0'));
   fenster.on('resize', () => setTimeout(vorschauAktualisieren, 50));
@@ -1035,7 +1035,40 @@ function medientastenFrei() {
 let medien = null, medienBereit = false, medienStarts = [];
 let medienStand = { titel: '', kuenstler: '', album: '', cover: '', zustand: 'aus', pos: 0, dauer: 0, zurueck: false, weiter: false, rahmen: null };
 let metaKennung = '', coverNr = 0, coverUrl = '', coverDatei = '', knoepfeKennung = null, clipKennung = null;
-let vorschauNativ = false;   // die Taskleisten-Vorschau (Cover, Knöpfe) macht amberwave-medien.exe – Electrons eigene bleibt dann leer
+let vorschauNativ = false;
+// Cover als Vorschaubild in der Taskleiste: kleines Modul im Client selbst (Windows erlaubt das nur dem Besitzer des Fensters)
+let fensterModul = null;
+if (process.platform === 'win32') {
+  try { fensterModul = require(path.join(__dirname, 'engine', 'amberwave-fenster.node')); if (typeof fensterModul?.iconisch !== 'function') fensterModul = null; } catch (e) { fensterModul = null; }
+}
+let coverVorschau = '', fensterGehakt = null;
+/** aktuelle Cover-Datei des laufenden Titels (oder '') */
+const aktuellesCover = () => (medienStand.zustand !== 'aus' && medienStand.cover && coverUrl === medienStand.cover && coverDatei && fs.existsSync(coverDatei) ? coverDatei : '');
+/** Taskleisten-Vorschau: mit Cover zeigt Windows das Cover (Fenster beim Drüberfahren), sonst wie gewohnt das Fenster */
+function vorschauCover() {
+  if (!fensterModul || !fenster || fenster.isDestroyed()) return;
+  const hwnd = fenster.getNativeWindowHandle();
+  if (fensterGehakt !== fenster) {
+    fensterGehakt = fenster;
+    coverVorschau = '';
+    try {
+      fenster.hookWindowMessage(0x0323, (w, l) => {   // WM_DWMSENDICONICTHUMBNAIL: lParam = Breite << 16 | Höhe
+        const v = l.readUInt32LE(0);
+        const hr = coverVorschau ? fensterModul.vorschaubild(hwnd, coverVorschau, (v >>> 16) & 0xffff, v & 0xffff) : -1;
+        if (hr < 0) log.schreiben('WARN', `Taskleisten-Vorschau: Cover nicht gesetzt (0x${(hr >>> 0).toString(16)})`);
+      });
+      fenster.hookWindowMessage(0x0326, () => { fensterModul.livebild(hwnd); });   // WM_DWMSENDICONICLIVEPREVIEWBITMAP
+    } catch (e) { log.schreiben('WARN', `Taskleisten-Vorschau: ${e.message}`); fensterModul = null; return; }
+  }
+  const neu = aktuellesCover();
+  if (neu === coverVorschau) return;
+  const vorher = coverVorschau;
+  coverVorschau = neu;
+  const hr = fensterModul.iconisch(hwnd, !!neu);
+  if (hr < 0) { log.schreiben('WARN', `Taskleisten-Vorschau: Windows lehnt ab (0x${(hr >>> 0).toString(16)})`); coverVorschau = ''; return; }
+  if (neu && vorher) fensterModul.neu(hwnd);
+  clipKennung = null;
+}   // die Taskleisten-Vorschau (Cover, Knöpfe) macht amberwave-medien.exe – Electrons eigene bleibt dann leer
 
 /** Client-Fenster an amberwave-medien.exe melden (für die Taskleisten-Vorschau); versteckt/zu = 0 */
 function medienFenster() {
@@ -1164,6 +1197,7 @@ async function medienMeta(s) {
   if (!datei || nr !== coverNr || coverUrl === s.cover) return;   // anderer Titel inzwischen, oder die Oberfläche war schneller
   coverUrl = s.cover; coverDatei = datei;
   zeile(datei);
+  vorschauCover();
 }
 
 /** Cover von der Oberfläche (schon als JPEG umgerechnet): ablegen und, wenn es zum laufenden Titel gehört, ans Medienfeld */
@@ -1175,6 +1209,7 @@ ipcMain.on('medien-cover', (e, url, daten) => {
   fs.writeFile(datei, b, (err) => {
     if (err) return;
     coverUrl = url; coverDatei = datei;
+    vorschauCover();
     const s = medienStand;
     if (s.cover === url && s.zustand !== 'aus' && medienBereit) medienSchreiben(['meta', s.titel, s.kuenstler, s.album, datei].join('\t'));
   });
@@ -1209,7 +1244,7 @@ function vorschauAktualisieren() {
   }
   // Vorschaubild auf Cover und Titel der Player-Leiste zuschneiden (ohne Titel: das ganze Fenster)
   let clip = { x: 0, y: 0, width: 0, height: 0 };
-  if (k && Array.isArray(s.rahmen)) {
+  if (k && Array.isArray(s.rahmen) && !coverVorschau) {
     const z = fenster.webContents.getZoomFactor() || 1;
     const [b, h] = fenster.getContentSize();
     const x = Math.max(0, Math.floor((s.rahmen[0] - 8) * z)), y = Math.max(0, Math.floor((s.rahmen[1] - 8) * z));
@@ -1241,6 +1276,7 @@ ipcMain.on('medien', (e, w) => {
   const alt = medienStand;
   medienStand = neu;
   medienAnMedienfeld(neu, alt);
+  vorschauCover();
   vorschauAktualisieren();
 });
 

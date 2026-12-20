@@ -47,6 +47,11 @@ rm -f "$HIER/build/amberwave-medien.exe"
 "$LLVM_MINGW/bin/x86_64-w64-mingw32-clang++" -O2 -std=c++17 -static -Wall -municode -o "$HIER/build/amberwave-medien.exe" "$HIER/medien/medien.cpp" "$HIER/build/medien_res.o" \
   -lole32 -luuid -lshlwapi -lshell32 -lpropsys -luser32 -lgdi32 -ldwmapi -lwindowscodecs 2>&1 | grep -E "warning|error" || true
 [ -f "$HIER/build/amberwave-medien.exe" ] || { echo "FEHLER: amberwave-medien.exe wurde nicht gebaut" >&2; exit 1; }
+echo "Fenster-Modul (Cover als Taskleisten-Vorschau) …"
+rm -f "$HIER/build/amberwave-fenster.node"
+"$LLVM_MINGW/bin/x86_64-w64-mingw32-clang++" -O2 -std=c++17 -shared -static -Wall -o "$HIER/build/amberwave-fenster.node" "$HIER/fenster/fenster.cpp" \
+  -lole32 -luuid -luser32 -lgdi32 -ldwmapi -lwindowscodecs 2>&1 | grep -E "warning|error" || true
+[ -f "$HIER/build/amberwave-fenster.node" ] || { echo "FEHLER: amberwave-fenster.node wurde nicht gebaut" >&2; exit 1; }
 echo "Electron $VERSION …"
 ZIEL="$AUS/Amberwave Windows Client"
 rm -rf "$ZIEL" && mkdir -p "$ZIEL"
@@ -68,7 +73,7 @@ done) > "$HIER/build/laufzeit.txt"
 mkdir -p "$ZIEL/resources/app/engine"
 cp "$HIER/client/"{main.js,preload.js,suche.js,log.js,vst.js,i18n.js,i18n_en.json,einrichtung.html,package.json} "$ZIEL/resources/app/"
 cp -r "$HIER/client/bilder" "$ZIEL/resources/app/"
-cp "$HIER/build/amberwave-engine.exe" "$HIER/build/amberwave-vsthost.exe" "$HIER/build/amberwave-medien.exe" "$ZIEL/resources/app/engine/"
+cp "$HIER/build/amberwave-engine.exe" "$HIER/build/amberwave-vsthost.exe" "$HIER/build/amberwave-medien.exe" "$HIER/build/amberwave-fenster.node" "$ZIEL/resources/app/engine/"
 cat "$HIER/../COPYRIGHT" - "$HIER/../LICENSE" > "$ZIEL/LIZENZ-Amberwave.txt" <<< ""
 cp "$HIER/../THIRD_PARTY_NOTICES.md" "$ZIEL/DRITTANBIETER.md"
 cat > "$ZIEL/LIESMICH.txt" <<TXT
