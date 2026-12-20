@@ -132,6 +132,22 @@ jobs:
           $w.Flush()
           Start-Sleep -Seconds 3
           if ($p.HasExited) { Write-Host "::error title=Medienfeld::abgestürzt (Code $($p.ExitCode))"; exit 1 }
+          # Taskleisten-Vorschau: als „Tab“ eines fremden Fensters anmelden (hier Notepad statt des Clients), Cover-Vorschau anfordern
+          $np = Start-Process notepad -PassThru
+          for ($i = 0; $i -lt 50 -and $np.MainWindowHandle -eq 0; $i++) { Start-Sleep -Milliseconds 200; $np.Refresh() }
+          $w.WriteLine("meta`tMit Cover`tAmberwave Testchor`tTest-Album`t$cover")
+          $w.WriteLine("fenster`t$([int64]$np.MainWindowHandle)")
+          $w.Flush()
+          $lesen = $p.StandardOutput.ReadLineAsync()
+          if (-not $lesen.Wait(15000)) { Write-Host "::error title=Vorschau::keine Antwort auf das Fenster"; $p.Kill(); exit 1 }
+          Write-Host "Vorschau: $($lesen.Result)"
+          if ($lesen.Result -like 'vorschau*fehler*') { Write-Host "::warning title=Vorschau::$($lesen.Result) – der Client nimmt dann seine eigene Vorschau" }
+          elseif ($lesen.Result -ne "vorschau`tan") { Write-Host "::error title=Vorschau::unerwartet: $($lesen.Result)"; $p.Kill(); exit 1 }
+          $w.WriteLine("zustand`tpause"); $w.WriteLine("knoepfe`t0`t1"); $w.WriteLine("fenster`t0"); $w.Flush()
+          $lesen = $p.StandardOutput.ReadLineAsync()
+          if (-not $lesen.Wait(10000) -or $lesen.Result -ne "vorschau`taus") { Write-Host "::error title=Vorschau::Abmelden ohne Antwort ($($lesen.Result))"; $p.Kill(); exit 1 }
+          $np | Stop-Process -Force -ErrorAction SilentlyContinue
+          if ($p.HasExited) { Write-Host "::error title=Medienfeld::abgestürzt nach der Vorschau (Code $($p.ExitCode))"; exit 1 }
           $w.Close()
           if (-not $p.WaitForExit(10000)) { Write-Host "::error title=Medienfeld::beendet sich nach Ende von stdin nicht"; $p.Kill(); exit 1 }
           if ($p.ExitCode -ne 0) { Write-Host "::error title=Medienfeld::Code $($p.ExitCode)"; exit 1 }

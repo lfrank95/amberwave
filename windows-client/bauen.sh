@@ -41,10 +41,11 @@ rc_bauen "$HIER/vsthost/vsthost.rc" "$HIER/build/vsthost_res.o"
   -Wl,--subsystem,windows -lole32 -luuid -luser32 -lgdi32 2>&1 | grep -E "warning|error" || true
 
 echo "Medien (Windows-Medienfeld) …"
+cp "$HIER/medien/"*.ico "$HIER/build/"
 rc_bauen "$HIER/medien/medien.rc" "$HIER/build/medien_res.o"
 rm -f "$HIER/build/amberwave-medien.exe"
 "$LLVM_MINGW/bin/x86_64-w64-mingw32-clang++" -O2 -std=c++17 -static -Wall -municode -o "$HIER/build/amberwave-medien.exe" "$HIER/medien/medien.cpp" "$HIER/build/medien_res.o" \
-  -lole32 -luuid -lshlwapi -lshell32 -lpropsys -luser32 2>&1 | grep -E "warning|error" || true
+  -lole32 -luuid -lshlwapi -lshell32 -lpropsys -luser32 -lgdi32 -ldwmapi -lwindowscodecs 2>&1 | grep -E "warning|error" || true
 [ -f "$HIER/build/amberwave-medien.exe" ] || { echo "FEHLER: amberwave-medien.exe wurde nicht gebaut" >&2; exit 1; }
 echo "Electron $VERSION …"
 ZIEL="$AUS/Amberwave Windows Client"

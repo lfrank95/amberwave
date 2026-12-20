@@ -926,7 +926,9 @@ function fensterSicherstellen() {
   fenster.once('ready-to-show', () => { if (!versteckt) { fenster.show(); fensterGezeigt = true; } });
   // neues Fenster: Taskleisten-Knöpfe und Vorschau neu setzen (beim Zeigen – erst dann hat es einen Taskleisten-Knopf)
   knoepfeKennung = null; clipKennung = null;
-  fenster.on('show', () => { knoepfeKennung = null; clipKennung = null; setTimeout(vorschauAktualisieren, 300); });
+  fenster.on('show', () => { knoepfeKennung = null; clipKennung = null; setTimeout(() => { vorschauAktualisieren(); medienFenster(); }, 300); });
+  fenster.on('hide', () => medienFenster());
+  fenster.on('closed', () => medienSchreiben('fenster\t0'));
   fenster.on('resize', () => setTimeout(vorschauAktualisieren, 50));
   fenster.on('page-title-updated', (_e, t) => { titelText = String(t || '').slice(0, 120); trayAktualisieren(); });
   fenster.webContents.on('did-change-theme-color', (_e, farbe) => titelFarbe(farbe || TITEL_FARBE));
@@ -1029,6 +1031,20 @@ function medientastenFrei() {
 let medien = null, medienBereit = false, medienStarts = [];
 let medienStand = { titel: '', kuenstler: '', album: '', cover: '', zustand: 'aus', pos: 0, dauer: 0, zurueck: false, weiter: false, rahmen: null };
 let metaKennung = '', coverNr = 0, coverUrl = '', coverDatei = '', knoepfeKennung = null, clipKennung = null;
+let vorschauNativ = false;   // die Taskleisten-Vorschau (Cover, Knöpfe) macht amberwave-medien.exe – Electrons eigene bleibt dann leer
+
+/** Client-Fenster an amberwave-medien.exe melden (für die Taskleisten-Vorschau); versteckt/zu = 0 */
+function medienFenster() {
+  if (!medienBereit) return;
+  let hwnd = '0';
+  try {
+    if (fenster && !fenster.isDestroyed() && fenster.isVisible()) {
+      const b = fenster.getNativeWindowHandle();
+      hwnd = (b.length >= 8 ? b.readBigUInt64LE(0) : BigInt(b.readUInt32LE(0))).toString();
+    }
+  } catch (e) { hwnd = '0'; }
+  medienSchreiben(`fenster\t${hwnd}`);
+}
 
 function medienStarten() {
   if (process.platform !== 'win32' || beenden) return;
@@ -1059,6 +1075,7 @@ function medienStarten() {
     if (medien !== p) return;
     medien = null;
     if (medienBereit) { medienBereit = false; medientasten(); }
+    if (vorschauNativ) { vorschauNativ = false; knoepfeKennung = null; clipKennung = null; vorschauAktualisieren(); }
     if (!beenden && code !== 2) setTimeout(medienStarten, 3000);   // 2: Windows bietet das Medienfeld nicht an – nicht erneut
   });
 }
@@ -1070,7 +1087,20 @@ function medienMeldung(z) {
     medientastenFrei();
     log.schreiben('INFO', 'Windows-Medienfeld bereit');
     metaKennung = '';
+    medienSchreiben(['texte', t('Vorheriger Titel'), t('Abspielen'), t('Pause'), t('Nächster Titel')].join('\t'));
     medienAnMedienfeld(medienStand, null);
+    medienFenster();
+  } else if (art === 'vorschau') {
+    // „an“: Vorschau mit Cover übernimmt; „aus“/„fehler“: Electrons eigene Vorschau (Fensterausschnitt) wieder
+    const an = a === 'an';
+    if (a === 'fehler') log.schreiben('WARN', `Taskleisten-Vorschau nicht verfügbar: ${z.slice(9)}`);
+    if (an !== vorschauNativ) {
+      vorschauNativ = an;
+      knoepfeKennung = null; clipKennung = null;
+      if (an && fenster && !fenster.isDestroyed()) {
+        try { fenster.setThumbarButtons([]); fenster.setThumbnailClip({ x: 0, y: 0, width: 0, height: 0 }); fenster.setThumbnailToolTip(''); } catch (e) { /* egal */ }
+      } else vorschauAktualisieren();
+    }
   } else if (art === 'fehler') log.schreiben('WARN', `Windows-Medienfeld nicht verfügbar: ${z.slice(7)}`);
   else if (art === 'taste') {
     // Wiedergabe/Pause einzeln: nur umschalten, wenn es passt (die Web-App kennt nur „umschalten“)
@@ -1134,7 +1164,7 @@ function medienAnMedienfeld(s, alt) {
 
 /** Aero-Peek-Vorschau: Knöpfe ⏮ ⏯ ⏭ unter dem Vorschaubild, das Bild selbst nur Cover und Titel */
 function vorschauAktualisieren() {
-  if (process.platform !== 'win32' || !fenster || fenster.isDestroyed()) return;
+  if (process.platform !== 'win32' || !fenster || fenster.isDestroyed() || vorschauNativ) return;
   const s = medienStand;
   const k = s.zustand === 'aus' ? '' : [s.zustand === 'spielt', s.zurueck, s.weiter].join();
   if (k !== knoepfeKennung) {
