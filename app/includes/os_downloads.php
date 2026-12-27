@@ -16,6 +16,14 @@ require_once __DIR__ . '/downloads.php';
 
 const OSDL_VERBINDUNGEN = 8;
 
+/**
+ * Newznab-Indexer, die Prowlarr (noch) nicht kennt – erscheinen in der Liste wie die eingebauten, nur mit API-Schlüssel
+ * auszufüllen (gebaut aus Prowlarrs „Generic Newznab“). Fällt weg, sobald Prowlarr die Adresse selbst mitbringt.
+ */
+const OSDL_EIGENE_INDEXER = [
+    ['name' => 'Treasure Maps', 'url' => 'https://treasure-maps.com', 'api' => '/api'],   // ehemals SceneNZBs, deutschsprachig
+];
+
 /** Stand vom Gerätedienst (mit Schlüsseln – nur für den Server) */
 function osdl_geraet(): array
 {
@@ -212,7 +220,7 @@ function osdl_indexer_liste(): array
 /** Usenet-Indexer, die Prowlarr kennt (Vorlagen samt Voreinstellungen), flach – zwischengespeichert für einen Tag */
 function osdl_vorlagen_roh(): array
 {
-    $datei = konfig()['pfade']['cache'] . '/prowlarr-vorlagen-2.json';
+    $datei = konfig()['pfade']['cache'] . '/prowlarr-vorlagen-3.json';
     $c = @json_decode((string) @file_get_contents($datei), true);
     if (is_array($c) && ($c['zeit'] ?? 0) > time() - 86400 && !empty($c['liste'])) {
         return $c['liste'];
@@ -235,8 +243,58 @@ function osdl_vorlagen_roh(): array
             $liste[] = $p;
         }
     }
+    $liste = array_merge($liste, osdl_eigene_vorlagen($liste));
     @file_put_contents($datei, json_encode(['zeit' => time(), 'liste' => $liste], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     return $liste;
+}
+
+/** OSDL_EIGENE_INDEXER als Prowlarr-Vorlagen: Kopie von „Generic Newznab“ mit fester Adresse */
+function osdl_eigene_vorlagen(array $liste): array
+{
+    $basis = null;
+    $bekannt = [];
+    foreach ($liste as $v) {
+        foreach ((array) ($v['fields'] ?? []) as $f) {
+            if (($f['name'] ?? '') === 'baseUrl' && trim((string) ($f['value'] ?? '')) !== '') {
+                $bekannt[] = strtolower(rtrim(preg_replace('#^https?://(www\.|api\.)?#i', '', (string) $f['value']), '/'));
+            }
+        }
+        if (($v['implementation'] ?? '') === 'Newznab' && !$basis && osdl_ist_allgemein($v)) {
+            $basis = $v;
+        }
+    }
+    if (!$basis) {
+        return [];
+    }
+    $aus = [];
+    foreach (OSDL_EIGENE_INDEXER as $e) {
+        if (in_array(strtolower(preg_replace('#^https?://(www\.|api\.)?#i', '', $e['url'])), $bekannt, true)) {
+            continue;   // Prowlarr kennt ihn inzwischen selbst
+        }
+        $v = $basis;
+        $v['name'] = $e['name'];
+        $v['indexerUrls'] = [$e['url']];
+        foreach ($v['fields'] as &$f) {
+            if (($f['name'] ?? '') === 'baseUrl') {
+                $f['value'] = $e['url'];
+            } elseif (($f['name'] ?? '') === 'apiPath') {
+                $f['value'] = $e['api'];
+            }
+        }
+        unset($f);
+        $aus[] = $v;
+    }
+    return $aus;
+}
+
+function osdl_ist_allgemein(array $v): bool
+{
+    foreach ((array) ($v['fields'] ?? []) as $f) {
+        if (($f['name'] ?? '') === 'baseUrl' && trim((string) ($f['value'] ?? '')) !== '') {
+            return false;
+        }
+    }
+    return array_filter((array) ($v['indexerUrls'] ?? []), 'strlen') === [];
 }
 
 /** Was der Nutzer ausfüllen muss: Zugangsdaten und (bei allgemeinen Vorlagen) die Adresse */

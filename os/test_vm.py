@@ -210,6 +210,9 @@ def downloads_test(api):
     bekannt = next((x for x in v if not x['allgemein'] and [f['name'] for f in x['felder']] == ['apiKey']), None)
     if len(v) < 10 or not bekannt or not any(x['allgemein'] for x in v):
         raise RuntimeError(f'Indexer-Liste von Prowlarr unvollständig ({len(v)}): ' + ' | '.join(f"{x['name']} {x['url']} {[f['name'] for f in x['felder']]}" for x in v)[:1500])
+    tm = next((x for x in v if x['name'] == 'Treasure Maps'), None)
+    if not tm or tm['url'] != 'https://treasure-maps.com' or [f['name'] for f in tm['felder']] != ['apiKey']:
+        raise RuntimeError('Treasure Maps fehlt oder ist nicht vorausgefüllt: ' + json.dumps(tm))
     m = abgelehnt('/admin/geraet/downloads-indexer', {'vorlage': bekannt['schluessel'], 'werte': {'apiKey': 'falsch'}}, 'Prowlarr')
     melden('notice', 'Indexer', f"{len(v)} Usenet-Indexer aus Prowlarr; „{bekannt['name']}“ mit falschem Schlüssel abgelehnt: " + m[m.find('Prowlarr'):][:120])
     api('/admin/geraet/downloads-aus', {}, 120)
