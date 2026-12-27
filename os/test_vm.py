@@ -131,7 +131,7 @@ def usb_test(q):
     try:
         vorher = api('/admin/geraet/usb')
     except RuntimeError as e:
-        if 'HTTP 404' in str(e):   # Amberwave-Paket auf dem Stick ist älter als dieses Image (vor beta.37)
+        if 'HTTP 404' in str(e) or 'HTTP 405' in str(e):   # Amberwave-Paket auf dem Stick ist älter als dieses Image (vor beta.37)
             melden('warning', 'USB-Stick', 'übersprungen – das Amberwave-Paket auf dem Stick kennt „Vom Stick übernehmen“ noch nicht')
             return
         raise
