@@ -1004,6 +1004,10 @@ $routen = [
         api_user(true);
         return api_admin_os_geraet();
     }],
+    ['GET', '/admin/geraet/usb', function () {
+        api_user(true);
+        return os_usb_stand();
+    }],
     ['GET', '/admin/geraet/protokoll', function () {
         api_user(true);
         api_admin_os_geraet_protokoll();

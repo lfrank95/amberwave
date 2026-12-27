@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Amberwave OS in einer virtuellen Maschine durchspielen (GitHub Actions, QEMU mit KVM):
 Stick starten → Einrichtung im Browser per API → auf die leere virtuelle SSD installieren → Stick „abziehen“ →
-Neustart von der SSD → Amberwave antwortet. Bildschirmfotos der Konsole landen in <ausgabe>.
+Neustart von der SSD → Amberwave antwortet → Konto anlegen → USB-Stick mit Musik einstecken und übernehmen. Bildschirmfotos der Konsole landen in <ausgabe>.
   test_vm.py <image> <ausgabe> [kanal]"""
-import json, os, socket, subprocess, sys, time, urllib.error, urllib.request
+import http.cookiejar, json, math, os, re, socket, struct, subprocess, sys, time, urllib.error, urllib.parse, urllib.request, wave
 
 IMG, AUS = sys.argv[1], sys.argv[2]
 KANAL = sys.argv[3] if len(sys.argv) > 3 else 'main'
@@ -74,6 +74,87 @@ subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__f
 subprocess.run(['qemu-img', 'create', '-f', 'qcow2', os.path.join(AUS, 'ssd.qcow2'), '32G'], check=True, capture_output=True)
 # Secure Boot an, mit den Microsoft-Schlüsseln wie auf einem gewöhnlichen PC
 subprocess.run(['cp', '/usr/share/OVMF/OVMF_VARS_4M.ms.fd', os.path.join(AUS, 'vars.fd')], check=True)
+def musikstick():
+    """FAT-Stick mit einem kleinen Album (zwei WAV-Dateien mit Tags im Ordnernamen), Cover und Windows-Systemordner"""
+    img = os.path.join(AUS, 'musikstick.img')
+    subprocess.run(['truncate', '-s', '64M', img], check=True)
+    subprocess.run(['mkfs.vfat', '-n', 'MUSIKSTICK', img], check=True, capture_output=True)
+    tmp = os.path.join(AUS, 'stick-inhalt'); os.makedirs(tmp, exist_ok=True)
+    for i, (name, hz) in enumerate((('01 Eins.wav', 440), ('02 Zwei.wav', 660)), 1):
+        with wave.open(os.path.join(tmp, name), 'wb') as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
+            w.writeframes(b''.join(struct.pack('<h', int(8000 * math.sin(2 * math.pi * hz * n / 22050))) for n in range(22050 * 4)))
+    open(os.path.join(tmp, 'cover.jpg'), 'wb').write(b'\xff\xd8\xff\xe0' + os.urandom(2000))
+    open(os.path.join(tmp, 'muell.mp3'), 'wb').write(os.urandom(500))
+    m = lambda *a: subprocess.run(['mmd' if a[0] == 'mmd' else 'mcopy', '-i', img, *a[1:]], check=True, capture_output=True)
+    m('mmd', '::/Testband - Testalbum'); m('mmd', '::/System Volume Information')
+    for n in ('01 Eins.wav', '02 Zwei.wav', 'cover.jpg'):
+        m('mcopy', os.path.join(tmp, n), '::/Testband - Testalbum/' + n)
+    m('mcopy', os.path.join(tmp, 'muell.mp3'), '::/System Volume Information/muell.mp3')
+    return img
+
+
+def usb_test(q):
+    """Konto über die Einrichtungsseite anlegen, Musik-Stick einstecken, „In die Bibliothek übernehmen“, eingelesen?"""
+    jar = http.cookiejar.CookieJar()
+    op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
+    seite = op.open(BASIS + '/einrichtung.php', timeout=20).read().decode('utf-8', 'replace')
+    csrf = re.search(r'data-csrf="([^"]+)"', seite).group(1)
+    konto = {'code': CODE, 'vorname': 'Test', 'nachname': 'Admin', 'benutzername': 'testadmin', 'email': 'test@example.org',
+             'passwort': 'Test-Passwort-2026', 'passwort2': 'Test-Passwort-2026', 'servername': 'wohnzimmer', 'sprache': 'de', 'land': 'DE',
+             'zeitzone': 'Europe/Berlin', 'waehrung': 'EUR', 'zeitformat': 'auto', 'datumsformat': 'auto', 'einheiten': 'auto', 'musik_schreiben': '1'}
+    for schritt in ('pruefen', 'db', 'tabellen', 'admin', 'abschluss'):
+        req = urllib.request.Request(f'{BASIS}/einrichtung.php?schritt={schritt}', data=json.dumps(konto).encode(),
+                                     headers={'Content-Type': 'application/json', 'X-CSRF-Token': csrf})
+        try:
+            a = json.loads(op.open(req, timeout=180).read() or b'{}')
+        except urllib.error.HTTPError as e:
+            a = json.loads(e.read() or b'{}')
+        if not a.get('ok'):
+            raise RuntimeError(f'Einrichtung, Schritt {schritt}: {json.dumps(a)[:300]}')
+    melden('notice', 'Konto', 'Admin über die Einrichtungsseite mit dem Code vom Stick angelegt')
+    tok = holen('/api/v1/auth/token', {'benutzername': 'testadmin', 'passwort': 'Test-Passwort-2026', 'geraet_name': 'CI'}).get('token')
+    if not tok:
+        raise RuntimeError('Anmeldung mit dem neuen Konto schlägt fehl')
+
+    def api(pfad, daten=None, zeit=60):
+        req = urllib.request.Request(BASIS + '/api/v1' + pfad, data=json.dumps(daten).encode() if daten is not None else None,
+                                     headers={'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(req, timeout=zeit) as r:
+                return json.loads(r.read() or b'{}')
+        except urllib.error.HTTPError as e:
+            if e.code >= 500:
+                raise   # vorübergehend (warten() versucht es weiter)
+            raise RuntimeError(f'{pfad}: HTTP {e.code} {e.read()[:300]!r}')
+
+    vorher = api('/admin/geraet/usb')
+    if vorher.get('sticks'):
+        raise RuntimeError('Ohne Musik-Stick meldet das Gerät schon einen: ' + json.dumps(vorher)[:300])
+    img = musikstick()
+    r = q.rufen('blockdev-add', **{'driver': 'raw', 'node-name': 'musikstick', 'file': {'driver': 'file', 'filename': img}})
+    r2 = q.rufen('device_add', driver='usb-storage', drive='musikstick', id='musikgeraet', bus='xhci.0')
+    if 'error' in r or 'error' in r2:
+        raise RuntimeError(f'Stick einstecken (QMP): {r} {r2}')
+    stick = warten(lambda: next((s for s in api('/admin/geraet/usb').get('sticks', []) if s.get('dateien')), None), 90, 'Der eingesteckte Musik-Stick wird nicht erkannt')
+    if stick['dateien'] != 2 or stick['label'] != 'MUSIKSTICK':
+        raise RuntimeError('Stick falsch gezählt (erwartet 2 Musikdateien, Systemordner nicht): ' + json.dumps(stick))
+    melden('notice', 'USB-Stick', f"erkannt: „{stick['label']}“, {stick['dateien']} Musikdateien, {stick['bytes']} Bytes")
+    foto(q, '4-musikstick')
+    api('/admin/geraet/usb-uebernehmen', {'uuid': stick['uuid'], 'art': 'bibliothek'})
+    def kopiert():
+        k = api('/admin/geraet/usb').get('kopie', {})
+        if k.get('stand') in ('fehler', 'abgebrochen'):
+            raise RuntimeError('Kopieren: ' + json.dumps(k))
+        return k if k.get('stand') == 'fertig' else None
+    k = warten(kopiert, 120, 'Die Kopie vom Stick wird nicht fertig')
+    if k.get('dateien') != 2 or k.get('danach') not in ('scan', 'scan_spaeter'):
+        raise RuntimeError('Kopie unvollständig oder Einlesen nicht angestoßen: ' + json.dumps(k))
+    melden('notice', 'Übernehmen', f"{k['dateien']} Musikdateien nach „{k['ordner']}“ kopiert, Einlesen angestoßen ({k['danach']})")
+    a = warten(lambda: (api('/suche?q=' + urllib.parse.quote('Eins')).get('tracks') or None), 240, 'Die Musik vom Stick taucht nach dem Einlesen nicht in der Bibliothek auf')
+    melden('notice', 'Bibliothek', f"eingelesen: {len(a)} Treffer für „Eins“")
+
+
 vm = subprocess.Popen(['qemu-system-x86_64', '-machine', 'q35,accel=kvm,smm=on', '-global', 'driver=cfi.pflash01,property=secure,value=on', '-cpu', 'host', '-m', '4096', '-smp', '2',
     '-drive', 'if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd', '-drive', f'if=pflash,format=raw,file={AUS}/vars.fd',
     '-drive', f'if=none,id=ssd,file={AUS}/ssd.qcow2,format=qcow2', '-device', 'virtio-blk-pci,drive=ssd,bootindex=2',
@@ -150,6 +231,7 @@ try:
     time.sleep(5); foto(q, '3-amberwave-laeuft')
     with urllib.request.urlopen(BASIS + '/', timeout=10) as r:
         melden('notice', 'Weboberfläche', f'{r.status} {r.geturl().replace(BASIS, "")}')
+    usb_test(q)
 except Exception as e:
     melden('error', 'VM-Test', f'{type(e).__name__}: {e}')
     try:   # die letzten Zeilen der seriellen Konsole als Anmerkung (Logs des Laufs sind sonst nur im Browser zu sehen)

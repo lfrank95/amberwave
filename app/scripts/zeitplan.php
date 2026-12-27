@@ -206,6 +206,19 @@ try {
     echo date('c') . ' Erkennung: ' . log_sauber($e->getMessage()) . "\n";
 }
 
+// Amberwave OS: Kopie vom USB-Stick fertig? Dann einlesen bzw. Sortier-Analyse anstoßen (auch ohne offene Seite)
+try {
+    if (einstellung('usb_kopie_laeuft') === '1') {
+        require_once __DIR__ . '/../includes/os_geraet.php';
+        $k = os_usb_stand()['kopie'] ?? [];
+        if (!empty($k['danach'])) {
+            echo date('c') . ' USB-Stick: kopiert, danach ' . $k['danach'] . "\n";
+        }
+    }
+} catch (Throwable $e) {
+    echo date('c') . ' USB-Stick: ' . log_sauber($e->getMessage()) . "\n";
+}
+
 // Downloads (SABnzbd): Status übernehmen, Fertiges im Hintergrund kopieren, danach einlesen
 try {
     if (db_wert("SELECT COUNT(*) FROM downloads WHERE status IN ('gesendet', 'laeuft', 'fertig')")) {

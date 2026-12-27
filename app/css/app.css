@@ -5651,3 +5651,19 @@ details > summary > h2 > svg:last-child, details > summary > svg:last-child { tr
     .rb-zahlen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) { .rb-b i { animation: none; } .weiter-geraet, .weiter-geraet.raus { animation: none; } }
+
+/* ---------- USB-Stick übernehmen (Amberwave OS, Verwaltung › Bibliothek) ---------- */
+.usb-bereich { display: flex; flex-direction: column; gap: 10px; margin: 0 0 16px; }
+.usb-karte { padding: 14px 16px; border: 1px solid var(--glass-border); border-radius: var(--radius-md); background: rgba(255,244,230,.045); display: flex; flex-direction: column; gap: 10px; animation: usb-rein var(--dauer-m, .3s) var(--kurve-raus, ease-out); }
+.usb-karte .hinweis { margin: 0; }
+.usb-kopf { display: flex; align-items: center; gap: 12px; }
+.usb-kopf > svg { flex: none; color: var(--accent-text); }
+.usb-kopf > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.usb-kopf small { color: var(--text-muted); }
+.usb-knoepfe { display: flex; flex-wrap: wrap; gap: 8px; }
+.usb-balken { height: 6px; border-radius: 3px; background: rgba(255,244,230,.1); overflow: hidden; }
+.usb-balken i { display: block; height: 100%; background: var(--accent-gradient); transition: width .6s linear; }
+.usb-datei { color: var(--text-leise); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.usb-gut .usb-kopf > svg { color: var(--success); }
+.usb-fehler .usb-kopf > svg { color: var(--danger); }
+@keyframes usb-rein { from { opacity: 0; transform: translateY(-6px); } }

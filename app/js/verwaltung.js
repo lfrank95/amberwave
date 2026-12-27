@@ -6,6 +6,7 @@ import { h, icon, dauer, datum, datumZeit, datumEingabe, groesse, kuenstlerText,
 import { TYP_NAMEN, ZUSATZ_NAMEN, KUENSTLER_TYP, land, leer } from './bausteine.js';
 import { netzweg } from './netzweg.js';
 import { sortierPanel } from './sortieren.js';
+import { usbPanel } from './usbstick.js';
 import { gemerktAus, merken, scrollSetzen } from './merker.js';
 import { serverUpdateInstallieren } from './update_hinweis.js';
 import { TempoMesser, tempoText, restText, stufen, downloadStufe, durchsatzKurve } from './uebertragung_ui.js';
@@ -881,6 +882,7 @@ export const verwaltungsAnsichten = {
     let seite = 1;
     let abfrageTimer = null, scanRunde = 0;
     ziel.innerHTML = tabs('/verwaltung/bibliothek') + `<div class="seiten-kopf"><div class="bib-titel"><h1>${t('Bibliothek')}</h1><button type="button" class="btn btn-klein bib-scan-knopf" data-scan-kopf title="${t('Neue und geänderte Dateien einlesen')}">${icon('verlauf', 16)}<span>${t('Scannen')}</span></button></div></div>` + `
+      <div class="usb-bereich" data-usb hidden></div>
       <div class="bib-bereiche" role="tablist" aria-label="${t('Bereich')}" data-bereiche>
         <button type="button" role="tab" class="pille" data-bereich="alben">${t('Alben')}</button>
         <button type="button" role="tab" class="pille" data-bereich="werkzeuge">${t('Werkzeuge')} <b data-werk-n></b></button>
@@ -1264,6 +1266,7 @@ export const verwaltungsAnsichten = {
     klangPanel(app, ziel.querySelector('[data-klang]'), signal);
     flacPanel(app, ziel.querySelector('[data-flac]'), signal);
     if (usenet) downloadsPanel(app, ziel.querySelector('[data-downloads]'), signal, () => bereich === 'downloads', ziel.querySelector('[data-dl-n]'));
+    usbPanel(app, ziel.querySelector('[data-usb]'), signal);
     sortierPanel(app, ziel.querySelector('[data-unsortiert]'), signal, () => bereich === 'unsortiert', ziel.querySelector('[data-srt-n]'));
     metaPanel = metadatenPanel(ziel.querySelector('[data-meta]'), signal, () => { albenLaden(false, true); statusLaden(); });
     await Promise.all([scanZeichnen(), problemeLaden(), albenLaden()]);

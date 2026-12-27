@@ -394,5 +394,10 @@
  "Mehrere Künstler in einem Namen": "Several artists in one name",
  "Beide sind verschiedene Künstler bei MusicBrainz – Zusammenführen geht nur von Hand nach dem Lösen der Verknüpfung.": "These are two different artists on MusicBrainz – merging only works by hand after unlinking.",
  "Zum Aufteilen braucht es mindestens zwei Namen.": "Splitting needs at least two names.",
- "Dort läuft nichts, das sich übernehmen ließe.": "Nothing is playing there that could be taken over."
+ "Dort läuft nichts, das sich übernehmen ließe.": "Nothing is playing there that could be taken over.",
+ "Der Musikordner ist nur lesbar eingebunden – dorthin kann nichts kopiert werden.": "The music folder is mounted read-only – nothing can be copied there.",
+ "Der USB-Stick ist nicht mehr da.": "The USB stick is no longer there.",
+ "Es wird schon ein Stick kopiert.": "A stick is already being copied.",
+ "Im Musikordner ist nicht genug Platz frei ({frei} frei, {bedarf} nötig).": "There is not enough free space in the music folder ({frei} free, {bedarf} needed).",
+ "Kopieren konnte nicht starten ({grund}).": "Copying could not start ({grund})."
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1-beta.37 – Amberwave OS: take over music from a USB stick
+- **Plug a USB stick with music into the Amberwave OS device and take it over into the library.** Admins get a notice anywhere in the app as soon as a stick with music is plugged in; *Admin › Library* shows the stick with the number of music files, folders and size. The stick is only read (mounted read-only) and stays unchanged; it can be unplugged once the copy is done.
+- **Two ways:** *Add to library* copies the music (with covers, CUE, log and lyrics files next to it, without system folders such as *System Volume Information*) into the folder *USB-Import* in the music folder and scans it right away – recognition as usual via the tags, and by the sound (AcoustID) where the tags give no clue; metadata and the tidy-up preview follow if automation is on. *Messy – sort first* is for a pile of loose files: they go into the sorting assistant's inbox and the acoustic analysis starts by itself.
+- Progress with file count and size while copying, cancel removes the partial copy again. Before copying, Amberwave checks the free space and refuses if the music folder is mounted read-only. The copy is finished off by the scheduler even if no page is open.
+- The VM test now also creates the admin account through the setup page, plugs in a virtual music stick, takes it over and checks that the music shows up in the library.
+
 ## 0.9.1-beta.36 – Amberwave OS: Wi-Fi from the USB stick on real hardware
 - **The Wi-Fi entered in the USB creator now also works on real devices (e.g. Intel NUC).** On real hardware the Wi-Fi card only appears a few seconds after start-up (the driver loads its firmware, then the card is renamed). Setup looked for it immediately, found nothing and gave up on Wi-Fi – without the hotspot and without a message. It now waits up to 40 seconds for the card, both during setup and when the installed system starts.
 - **Second attempt with plain WPA2:** if the connection fails, Amberwave OS tries once more with classic WPA2 only (without WPA3 and protected management frames), which some drivers and routers need. The way that worked is remembered.

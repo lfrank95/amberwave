@@ -561,8 +561,208 @@ def beim_start():
         ssh_anwenden(True)
 
 
+# ---------- USB-Stick: Musik übernehmen ----------
+# Ein angesteckter USB-Stick (oder eine USB-Platte), der nicht die Musikquelle ist, wird kurz nur lesend eingehängt und
+# gezählt. „Übernehmen“ kopiert seine Musik (samt Covern, CUE- und Log-Dateien neben der Musik) in den Musikordner –
+# in die Bibliothek (Ordner, die schon Alben sind) oder in den Eingang des Sortier-Assistenten (Durcheinander). Die App
+# liest danach ein und gleicht ab. Der Stick bleibt unverändert und ist danach sicher abzuziehen.
+AUDIO = {'.flac', '.mp3', '.m4a', '.aac', '.ogg', '.oga', '.opus', '.wav', '.aif', '.aiff', '.wv', '.ape', '.dsf', '.dff', '.alac', '.wma', '.mka', '.mpc'}
+BEIGABEN = {'.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.cue', '.log', '.lrc', '.txt', '.nfo', '.m3u', '.m3u8', '.pdf', '.accurip'}
+USB_ORT = P('/run/amberwave/usb')
+USB_SYSTEM = re.compile(r'^(\$RECYCLE\.BIN|System Volume Information|\.Trash.*|\.Trashes|\.Spotlight-V100|\.fseventsd|\.TemporaryItems|lost\+found|FOUND\.\d+)$', re.I)
+usb_zaehl = {}        # uuid → (Größe der Partition, Ergebnis) – erneut gezählt wird nur ein neu angesteckter Stick
+usb_kopie = {'stand': 'aus'}
+usb_sperre = threading.Lock()
+
+
+def _usb_musikquelle():
+    e = einstellungen()
+    return e.get('AW_MUSIK_UUID', '') if e.get('AW_MUSIK_ART') == 'platte' else ''
+
+
+def _usb_teile():
+    quelle = _usb_musikquelle()
+    _, teile = platten()
+    return [t for t in teile if t['art'] == 'usb' and t['uuid'] != quelle]
+
+
+def _usb_einhaengen(t):
+    """Nur lesend nach /run/amberwave/usb/<uuid>; (Ort, selbst eingehängt) oder (None, False)"""
+    ort = f"{USB_ORT}/{t['uuid']}"
+    os.makedirs(ort, exist_ok=True)
+    if os.path.ismount(ort):
+        return ort, False
+    r = tun(['mount', '-o', 'ro,nosuid,nodev,noexec', f"UUID={t['uuid']}", ort], timeout=30)
+    return (ort, True) if r.returncode == 0 else (None, False)
+
+
+def _usb_aushaengen(ort):
+    tun(['umount', ort], timeout=30)
+    try:
+        os.rmdir(ort)
+    except OSError:
+        pass
+
+
+def _usb_dateien(wurzel, frist=None):
+    """(Pfad relativ zum Stick, Größe, ist Musik) für Musik und Beigaben in Ordnern mit Musik; ohne System- und versteckte Ordner"""
+    ende = time.time() + frist if frist else None
+    for ordner, unter, namen in os.walk(wurzel):
+        unter[:] = sorted(u for u in unter if not u.startswith('.') and not USB_SYSTEM.match(u))
+        if ende and time.time() > ende:
+            return
+        dateien = [n for n in sorted(namen) if not n.startswith('._') and not n.startswith('.')]
+        musik = [n for n in dateien if os.path.splitext(n)[1].lower() in AUDIO]
+        if not musik:
+            continue
+        for n in dateien:
+            ext = os.path.splitext(n)[1].lower()
+            if ext in AUDIO or ext in BEIGABEN:
+                pfad = os.path.join(ordner, n)
+                try:
+                    groesse = os.path.getsize(pfad)
+                except OSError:
+                    continue
+                yield os.path.relpath(pfad, wurzel), groesse, ext in AUDIO
+
+
+def _usb_zaehlen(t):
+    ort, selbst = _usb_einhaengen(t)
+    if not ort:
+        return {'lesbar': False, 'dateien': 0, 'bytes': 0, 'ordner': 0}
+    try:
+        n = b = 0
+        ordner = set()
+        for rel, g, ist_musik in _usb_dateien(ort, frist=20):
+            if ist_musik:
+                n += 1
+                ordner.add(os.path.dirname(rel))
+            b += g
+        return {'lesbar': True, 'dateien': n, 'bytes': b, 'ordner': len(ordner)}
+    finally:
+        if selbst and usb_kopie.get('uuid') != t['uuid']:
+            _usb_aushaengen(ort)
+
+
+def usb_liste():
+    kopie = {k: v for k, v in usb_kopie.items() if k != 'abbrechen'}
+    if TROCKEN:
+        return {'sticks': [], 'kopie': kopie}
+    aus = []
+    da = set()
+    for t in _usb_teile():
+        da.add(t['uuid'])
+        alt = usb_zaehl.get(t['uuid'])
+        if not alt or alt[0] != t['groesse']:
+            usb_zaehl[t['uuid']] = (t['groesse'], _usb_zaehlen(t))
+        aus.append({'uuid': t['uuid'], 'label': t['label'], 'modell': t['modell'], 'groesse': t['groesse'], 'fstype': t['fstype'], **usb_zaehl[t['uuid']][1]})
+    for u in list(usb_zaehl):
+        if u not in da:
+            del usb_zaehl[u]   # abgezogen: beim nächsten Anstecken neu zählen
+    return {'sticks': aus, 'kopie': kopie}
+
+
+def _usb_name(t):
+    n = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', ' ', t['label'] or t['modell'] or 'USB-Stick').strip() or 'USB-Stick'
+    return f"USB {n} {time.strftime('%Y-%m-%d %H-%M')}"
+
+
+def usb_uebernehmen(w):
+    uuid = str(w.get('uuid') or '')
+    ziel_rel = '/'.join(x for x in str(w.get('ziel') or '').replace('\\', '/').split('/') if x not in ('', '.', '..'))
+    if not ziel_rel:
+        return {'ok': False, 'fehler': 'ziel'}
+    with usb_sperre:
+        if usb_kopie.get('stand') == 'laeuft':
+            return {'ok': False, 'fehler': 'laeuft'}
+        t = next((x for x in _usb_teile() if x['uuid'] == uuid), None)
+        if not t:
+            return {'ok': False, 'fehler': 'weg'}
+        if not gelingt(['mountpoint', '-q', P('/musik')]) or not os.access(P('/musik'), os.W_OK) or einstellungen().get('AW_MUSIK_OPTIONEN') == 'ro':
+            return {'ok': False, 'fehler': 'nur_lesen'}
+        bedarf = (usb_zaehl.get(uuid, (0, {}))[1] or {}).get('bytes', 0)
+        if bedarf and shutil.disk_usage(P('/musik')).free < bedarf * 1.02 + 512 * 1024**2:
+            return {'ok': False, 'fehler': 'platz', 'bedarf': bedarf, 'frei': shutil.disk_usage(P('/musik')).free}
+        usb_kopie.clear()
+        usb_kopie.update(stand='laeuft', id=int(time.time()), uuid=uuid, label=t['label'] or t['modell'], art=str(w.get('art') or 'bibliothek'),
+                         ordner=f"{ziel_rel}/{_usb_name(t)}", dateien=0, gesamt=0, bytes=0, bytes_gesamt=0, aktuell='', abbrechen=False, fehler='')
+    threading.Thread(target=_usb_kopieren, args=(t,), daemon=True).start()
+    return {'ok': True, 'kopie': {k: v for k, v in usb_kopie.items() if k != 'abbrechen'}}
+
+
+def _usb_eigentum(pfad):
+    try:
+        os.chown(pfad, 99, 100)
+    except OSError:
+        pass
+
+
+def _usb_kopieren(t):
+    ort, selbst = _usb_einhaengen(t)
+    try:
+        if not ort:
+            raise RuntimeError('lesen')
+        liste = list(_usb_dateien(ort))
+        usb_kopie.update(gesamt=sum(1 for x in liste if x[2]), bytes_gesamt=sum(x[1] for x in liste))
+        basis = os.path.join(P('/musik'), usb_kopie['ordner'])
+        os.makedirs(basis, exist_ok=True)
+        # Ordner anlegen, die Amberwave (UID 99) gehören – so kann es später verschieben, taggen, aufräumen
+        teil = P('/musik')
+        for stueck in usb_kopie['ordner'].split('/'):
+            teil = os.path.join(teil, stueck)
+            if os.stat(teil).st_uid == 0:
+                _usb_eigentum(teil)
+        for rel, groesse, ist_musik in liste:
+            if usb_kopie.get('abbrechen'):
+                raise RuntimeError('abgebrochen')
+            ziel = os.path.join(basis, rel)
+            os.makedirs(os.path.dirname(ziel), exist_ok=True)
+            d = os.path.dirname(ziel)
+            while d.startswith(basis) and d != basis:
+                _usb_eigentum(d)
+                d = os.path.dirname(d)
+            usb_kopie['aktuell'] = rel
+            tmp = ziel + '.amberwave-kopie'
+            with open(os.path.join(ort, rel), 'rb') as q, open(tmp, 'wb') as z:
+                while True:
+                    if usb_kopie.get('abbrechen'):
+                        break
+                    stueck = q.read(4 * 1024 * 1024)
+                    if not stueck:
+                        break
+                    z.write(stueck)
+                    usb_kopie['bytes'] += len(stueck)
+            if usb_kopie.get('abbrechen'):
+                os.unlink(tmp)
+                raise RuntimeError('abgebrochen')
+            os.replace(tmp, ziel)
+            os.chmod(ziel, 0o664)
+            _usb_eigentum(ziel)
+            if ist_musik:
+                usb_kopie['dateien'] += 1
+        tun(['sync'], timeout=120)
+        usb_kopie.update(stand='fertig', aktuell='')
+    except Exception as x:
+        grund = str(x)
+        usb_kopie.update(stand='abgebrochen' if grund == 'abgebrochen' else 'fehler', fehler='' if grund == 'abgebrochen' else grund, aktuell='')
+        if grund == 'abgebrochen':
+            # Teilkopie wieder weg – sonst läge eine halbe Sammlung in der Bibliothek
+            shutil.rmtree(os.path.join(P('/musik'), usb_kopie['ordner']), ignore_errors=True)
+    finally:
+        if ort and selbst:
+            _usb_aushaengen(ort)
+        usb_kopie['sicher_entfernen'] = True
+
+
+def usb_abbrechen(_w):
+    if usb_kopie.get('stand') == 'laeuft':
+        usb_kopie['abbrechen'] = True
+    return {'ok': True}
+
+
 AKTIONEN = {'/wlan': wlan_setzen, '/wlan/suchen': wlan_suchen, '/wlan/vergessen': wlan_vergessen, '/name': name_setzen, '/netz': netz_setzen, '/netz/bestaetigen': netz_bestaetigen, '/musik': musik_setzen,
             '/kanal': kanal_setzen, '/sicherheitsupdates': sicherheitsupdates_setzen, '/ssh': ssh_setzen, '/strom': strom,
+            '/usb/uebernehmen': usb_uebernehmen, '/usb/abbrechen': usb_abbrechen,
             '/musik/pruefen': lambda w: nas_pruefen((w.get('pfad') or '').replace('\\', '/'), w.get('benutzer', ''), w.get('passwort') or nas_passwort())}
 
 
@@ -594,6 +794,8 @@ class Anfrage(BaseHTTPRequestHandler):
                 return self.senden(200, info())
             if p == '/protokoll':
                 return self.senden(200, protokoll(), 'text/plain')
+            if p == '/usb':
+                return self.senden(200, usb_liste())
         except Exception as x:
             return self.senden(500, {'ok': False, 'fehler': 'intern', 'meldung': str(x)})
         self.senden(404, {'ok': False, 'fehler': 'unbekannt'})

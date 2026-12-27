@@ -83,6 +83,12 @@ function api_admin_os_geraet_aktion(array $admin, string $aktion): array
     $erlaubt = ['name' => ['name'], 'netz' => ['art', 'adresse', 'praefix', 'router', 'dns'], 'netz-bestaetigen' => [],
         'musik' => ['art', 'uuid', 'nur_lesen', 'pfad', 'benutzer', 'passwort'], 'musik-pruefen' => ['pfad', 'benutzer', 'passwort'],
         'kanal' => ['kanal'], 'wlan' => ['ssid', 'passwort'], 'wlan-suchen' => [], 'wlan-vergessen' => [], 'sicherheitsupdates' => ['an'], 'ssh' => ['an', 'schluessel'], 'strom' => ['aktion']];
+    if ($aktion === 'usb-uebernehmen') {
+        return os_usb_uebernehmen($admin, (string) api_wert('uuid'), (string) api_wert('art'));
+    }
+    if ($aktion === 'usb-abbrechen') {
+        return os_geraet_anfrage('POST', '/usb/abbrechen', []);
+    }
     if (!isset($erlaubt[$aktion])) {
         throw new ApiFehler(t('Unbekannte Aktion.'), 404);
     }
@@ -127,3 +133,93 @@ function api_admin_os_geraet_protokoll(): void
     echo $text;
     exit;
 }
+
+// ---------- USB-Stick: Musik übernehmen ----------
+// Der Gerätedienst zählt angesteckte USB-Sticks und kopiert ihre Musik in den Musikordner. Danach liest die App ein:
+// „bibliothek“ → Ordner USB-Import/…, Einlesen + Erkennung (Tags, ohne Anhaltspunkt AcoustID) + was die Automatik sonst
+// macht; „sortieren“ → Eingang des Sortier-Assistenten, dort startet gleich die Analyse am Klang.
+
+const OS_USB_ORDNER = 'USB-Import';
+
+/** GET /admin/geraet/usb – Sticks und Stand der Kopie; schließt eine fertige Kopie ab (Einlesen/Analyse anstoßen) */
+function os_usb_stand(): array
+{
+    if (!os_geraet_aktiv()) {
+        return ['sticks' => [], 'kopie' => ['stand' => 'aus'], 'os' => false];
+    }
+    $r = os_geraet_anfrage('GET', '/usb', null, false, 40);
+    $k = is_array($r['kopie'] ?? null) ? $r['kopie'] : ['stand' => 'aus'];
+    if (($k['stand'] ?? '') === 'fertig' && (string) ($k['id'] ?? '') !== '' && einstellung('usb_kopie_erledigt') !== (string) $k['id']) {
+        einstellung_setzen('usb_kopie_erledigt', (string) $k['id']);
+        einstellung_setzen('usb_kopie_laeuft', '0');
+        $k['danach'] = os_usb_danach($k);
+        einstellung_setzen('usb_kopie_danach', $k['danach']);
+    } elseif (($k['stand'] ?? '') === 'fertig') {
+        $k['danach'] = einstellung('usb_kopie_danach'); // schon abgeschlossen (z. B. vom Zeitplan) – nur anzeigen
+    } elseif (in_array($k['stand'] ?? '', ['fehler', 'abgebrochen', 'aus'], true)) {
+        einstellung_setzen('usb_kopie_laeuft', '0');
+    }
+    $r['kopie'] = $k;
+    $r['os'] = true;
+    $r['erkennung'] = os_usb_erkennung_bereit();
+    return $r;
+}
+
+function os_usb_erkennung_bereit(): bool
+{
+    require_once __DIR__ . '/erkennung.php';
+    return erk_bereit();
+}
+
+/** Nach der Kopie: einlesen bzw. Sortier-Analyse starten; liefert, was angestoßen wurde */
+function os_usb_danach(array $k): string
+{
+    if (($k['art'] ?? '') === 'sortieren') {
+        require_once __DIR__ . '/sortieren.php';
+        try {
+            srt_analyse_starten();
+            return 'analyse';
+        } catch (Throwable $e) {
+            // ohne AcoustID-Schlüssel oder während des Einsortierens: die Dateien liegen im Eingang, Analyse von Hand
+            return 'eingang';
+        }
+    }
+    require_once __DIR__ . '/scanner.php';
+    if (scan_laufend()) {
+        einstellung_setzen('download_scan_noetig', '1'); // der Zeitplan liest ein, sobald der laufende Scan fertig ist
+        return 'scan_spaeter';
+    }
+    scan_starten(false, null);
+    return 'scan';
+}
+
+function os_usb_uebernehmen(array $admin, string $uuid, string $art): array
+{
+    $art = $art === 'sortieren' ? 'sortieren' : 'bibliothek';
+    if ($art === 'sortieren') {
+        require_once __DIR__ . '/sortieren.php';
+        $ziel = srt_eingang();
+    } else {
+        $ziel = OS_USB_ORDNER;
+    }
+    $r = os_geraet_anfrage('POST', '/usb/uebernehmen', ['uuid' => $uuid, 'ziel' => $ziel, 'art' => $art], false, 60);
+    if (empty($r['ok'])) {
+        $f = (string) ($r['fehler'] ?? '');
+        throw new ApiFehler(match ($f) {
+            'weg' => t('Der USB-Stick ist nicht mehr da.'),
+            'laeuft' => t('Es wird schon ein Stick kopiert.'),
+            'nur_lesen' => t('Der Musikordner ist nur lesbar eingebunden – dorthin kann nichts kopiert werden.'),
+            'platz' => t('Im Musikordner ist nicht genug Platz frei ({frei} frei, {bedarf} nötig).', ['frei' => os_usb_gb((int) ($r['frei'] ?? 0)), 'bedarf' => os_usb_gb((int) ($r['bedarf'] ?? 0))]),
+            default => t('Kopieren konnte nicht starten ({grund}).', ['grund' => $f]),
+        }, 409);
+    }
+    einstellung_setzen('usb_kopie_laeuft', '1');
+    log_sicherheitsereignis((int) $admin['id'], 'geraet_usb_uebernehmen', $art . ' ' . (string) ($r['kopie']['label'] ?? ''));
+    return $r;
+}
+
+function os_usb_gb(int $b): string
+{
+    return number_format($b / 1e9, 1, ',', '.') . ' GB';
+}
+
