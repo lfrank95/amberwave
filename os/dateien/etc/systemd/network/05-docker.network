@@ -1,0 +1,7 @@
+# Docker-Netze (SABnzbd/Prowlarr unter Einstellungen › Usenet & Indexer) verwaltet Docker selbst – ohne diese Datei griffe
+# 20-kabel.network („Type=ether“) auch nach den veth-Schnittstellen der Container und risse sie aus der Brücke
+[Match]
+Name=veth* docker* br-*
+
+[Link]
+Unmanaged=yes
