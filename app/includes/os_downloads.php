@@ -38,6 +38,9 @@ function osdl_stand(): array
         return ['os' => false];
     }
     $s = osdl_geraet();
+    if (($s['fehler'] ?? '') === 'unbekannt') {
+        return ['os' => true, 'stand' => 'veraltet'];   // Gerätedienst vor beta.37: kennt /downloads noch nicht
+    }
     $aus = ['os' => true, 'an' => !empty($s['an']), 'stand' => (string) ($s['stand'] ?? 'aus'), 'prozent' => (int) ($s['prozent'] ?? 0),
         'fehler' => (string) ($s['fehler'] ?? ''), 'dienste' => $s['dienste'] ?? null, 'verknuepft' => false, 'server' => null, 'indexer' => null];
     if ($aus['stand'] !== 'laeuft') {

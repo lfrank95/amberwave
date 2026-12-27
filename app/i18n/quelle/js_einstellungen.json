@@ -1170,5 +1170,6 @@
  "Usenet-Zugang entfernen?": "Remove Usenet account?",
  "SABnzbd vergisst den Zugang „{name}“.": "SABnzbd forgets the account “{name}”.",
  "Indexer entfernen?": "Remove indexer?",
- "Prowlarr vergisst diesen Indexer samt Schlüssel.": "Prowlarr forgets this indexer including its key."
+ "Prowlarr vergisst diesen Indexer samt Schlüssel.": "Prowlarr forgets this indexer including its key.",
+ "SABnzbd und Prowlarr lassen sich auf diesem Gerät zuschalten – dafür braucht das Gerät aber einmal eine Neuinstallation mit dem aktuellen USB-Ersteller. Dabei „Bibliothek, Konten und Einstellungen behalten“ angehakt lassen, dann bleibt alles da. Ältere Geräte können ihre Systemdateien noch nicht selbst aktualisieren; ab dann kommen solche Neuerungen mit dem normalen Update.": "SABnzbd and Prowlarr can be turned on on this device – but the device needs one reinstall with the current USB creator first. Leave “Keep library, accounts and settings” ticked, then everything stays. Older devices can't update their system files themselves yet; from then on such additions come with the normal update."
 }

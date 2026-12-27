@@ -3452,6 +3452,7 @@ export default {
 "SABnzbd und Prowlarr ausschalten": "Turn off SABnzbd and Prowlarr",
 "SABnzbd und Prowlarr ausschalten?": "Turn off SABnzbd and Prowlarr?",
 "SABnzbd und Prowlarr einschalten": "Turn on SABnzbd and Prowlarr",
+"SABnzbd und Prowlarr lassen sich auf diesem Gerät zuschalten – dafür braucht das Gerät aber einmal eine Neuinstallation mit dem aktuellen USB-Ersteller. Dabei „Bibliothek, Konten und Einstellungen behalten“ angehakt lassen, dann bleibt alles da. Ältere Geräte können ihre Systemdateien noch nicht selbst aktualisieren; ab dann kommen solche Neuerungen mit dem normalen Update.": "SABnzbd and Prowlarr can be turned on on this device – but the device needs one reinstall with the current USB creator first. Leave “Keep library, accounts and settings” ticked, then everything stays. Older devices can't update their system files themselves yet; from then on such additions come with the normal update.",
 "SABnzbd und Prowlarr laufen auf diesem Gerät noch nicht.": "SABnzbd and Prowlarr are not running on this device yet.",
 "SABnzbd und Prowlarr starten …": "Starting SABnzbd and Prowlarr …",
 "SABnzbd und Prowlarr werden geladen …": "Downloading SABnzbd and Prowlarr …",

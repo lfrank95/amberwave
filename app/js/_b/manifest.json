@@ -1,5 +1,5 @@
 {
- "quelle": "5b1118aaee350e72ef422ea7589612b39f1977c7",
+ "quelle": "231de3f928592057c311b01a619f46faf7fc1d94",
  "einstieg": "app.js",
  "start": [
   "app.js",
@@ -41,7 +41,7 @@
   "ausgaenge_fenster-ebgy43hs.js",
   "dashboard-gm2cjt7f.js",
   "editor-335xferv.js",
-  "einstellungen-rgw2p2ya.js",
+  "einstellungen-w170tfpk.js",
   "federn-7g4jtjbq.js",
   "heimnetz-avzxvxsg.js",
   "liedtext-ja4n51td.js",
@@ -73,7 +73,7 @@
   "ausgaenge_fenster-ebgy43hs.js": 190,
   "dashboard-gm2cjt7f.js": 12516,
   "editor-335xferv.js": 72432,
-  "einstellungen-rgw2p2ya.js": 172475,
+  "einstellungen-w170tfpk.js": 173003,
   "federn-7g4jtjbq.js": 1112,
   "heimnetz-avzxvxsg.js": 269,
   "liedtext-ja4n51td.js": 22509,

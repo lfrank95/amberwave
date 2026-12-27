@@ -65,6 +65,11 @@ export function osDownloadsPanel(app, box, signal, beiAenderung) {
     if (!box.isConnected) return;
     if (s?.fehlerText) { box.innerHTML = `<div class="einst-karte"><p class="dl-anbieter-fehler">${h(s.fehlerText)}</p></div>`; return; }
     const kopf = `<h2><span>${t('Downloads auf diesem Gerät')}</span>${s.stand === 'laeuft' ? `<span class="einst-chip gut">${t('läuft')}</span>` : ''}</h2>`;
+    if (s.stand === 'veraltet') {
+      box.innerHTML = `<div class="einst-karte osdl">${kopf}
+        <p class="einst-karten-hinweis">${t('SABnzbd und Prowlarr lassen sich auf diesem Gerät zuschalten – dafür braucht das Gerät aber einmal eine Neuinstallation mit dem aktuellen USB-Ersteller. Dabei „Bibliothek, Konten und Einstellungen behalten“ angehakt lassen, dann bleibt alles da. Ältere Geräte können ihre Systemdateien noch nicht selbst aktualisieren; ab dann kommen solche Neuerungen mit dem normalen Update.')}</p></div>`;
+      return;
+    }
     if (s.stand === 'aus' || (s.stand === 'fehler' && !s.an)) {
       box.innerHTML = `<div class="einst-karte osdl" data-k="geraet_downloads">${kopf}
         <p class="einst-karten-hinweis">${t('Kein eigener Server mit SABnzbd und Prowlarr? Amberwave OS bringt beide mit – fertig eingerichtet und nur auf diesem Gerät erreichbar, nicht im Heimnetz. Danach trägst du nur noch deinen Usenet-Zugang und deine Indexer ein.')}</p>
