@@ -228,7 +228,8 @@ function osdl_vorlagen_roh(): array
         }
         $presets = $v['presets'] ?? [];
         unset($v['presets']);
-        foreach ($presets ?: [$v] as $p) {
+        $liste[] = $v;   // die Vorlage selbst (bei Newznab: „eigene Adresse“ für Indexer, die Prowlarr nicht kennt)
+        foreach ($presets as $p) {
             $p = array_replace($v, $p);
             unset($p['presets']);
             $liste[] = $p;
