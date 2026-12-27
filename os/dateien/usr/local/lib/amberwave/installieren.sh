@@ -140,7 +140,7 @@ fi
 set -x
 if [ -n "${AW_WLAN_SSID:-}" ]; then
   { set +x; } 2>/dev/null   # das WLAN-Passwort nie ins Protokoll
-  ( umask 077; python3 -c 'import json, os, sys; json.dump({"ssid": os.environ["AW_WLAN_SSID"], "passwort": os.environ.get("AW_WLAN_PASSWORT", "")}, open(sys.argv[1], "w"))' /mnt/aw/daten/system/wlan.json )
+  ( umask 077; python3 -c 'import json, os, sys; json.dump({"ssid": os.environ["AW_WLAN_SSID"], "passwort": os.environ.get("AW_WLAN_PASSWORT", ""), **({"kompatibel": True} if os.environ.get("AW_WLAN_KOMPATIBEL") else {})}, open(sys.argv[1], "w"))' /mnt/aw/daten/system/wlan.json )
   set -x
 fi
 # Das WLAN-Passwort und der Einrichtungscode, die der USB-Ersteller auf den Stick geschrieben hat, stehen jetzt auf der Platte – auf dem Stick wird es

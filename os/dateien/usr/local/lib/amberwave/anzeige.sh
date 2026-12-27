@@ -15,6 +15,7 @@ while true; do
   IPS="$(ip -4 -o addr show scope global 2>/dev/null | awk '$2 !~ /^(docker|br-|veth|lo)/ {split($4,a,"/"); if (a[1] != "10.42.0.1") print a[1]}' | paste -sd' ')"
   HOTSPOT="$(cat /run/amberwave/hotspot 2>/dev/null)"
   STAND="$(cat /run/amberwave/stand 2>/dev/null)"
+  WLANST="$(cat /run/amberwave/wlan-status 2>/dev/null)"
   # Einrichtungscode: im Live-System immer; installiert nur, solange Amberwave noch kein Admin-Konto hat
   CODE=""
   if [ "$LIVE" = 1 ]; then
@@ -30,7 +31,7 @@ while true; do
     fi
     [ "${offen:-0}" = 1 ] && CODE="$(cat /daten/system/einrichtungscode 2>/dev/null)"
   fi
-  bild="$LIVE|$NAME|$IPS|$STAND|$HOTSPOT|$CODE"
+  bild="$LIVE|$NAME|$IPS|$STAND|$HOTSPOT|$CODE|$WLANST"
   if [ "$bild" != "$vorher" ]; then
     vorher="$bild"
     printf '\e[2J\e[H\n\n'
@@ -50,6 +51,8 @@ while true; do
     else
       printf '      %sWarte auf das Netzwerk ... Netzwerkkabel eingesteckt?%s\n' "$R" "$N"
     fi
+    # WLAN: was es gerade tut oder woran es scheitert (vom Stick, aus der Einrichtung, beim Start)
+    [ -n "$WLANST" ] && printf '\n      %s%s%s\n' "$L" "$(printf '%s' "$WLANST" | sed 's/…/.../g; s/–/-/g; s/„/"/g; s/“/"/g')" "$N"
     printf '\n'
     [ -n "$CODE" ] && printf '   Einrichtungscode / setup code:  %s%s%s%s\n\n' "$A" "$H" "$CODE" "$N"
     if [ -n "$STAND" ]; then

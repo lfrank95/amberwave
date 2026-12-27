@@ -7,6 +7,8 @@ Before=network-online.target
 
 [Service]
 Type=oneshot
+# Karte abwarten (bis 40 s), zwei Verbindungsversuche (45 + 30 s)
+TimeoutStartSec=150
 ExecStart=/usr/bin/python3 /usr/local/lib/amberwave/wlan.py --verbinden
 
 [Install]

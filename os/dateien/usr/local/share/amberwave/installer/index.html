@@ -218,6 +218,9 @@ button.zurueck { background: rgba(255,244,230,.08); color: var(--text); border: 
     offen: ['offen', 'open'], gesichert: ['gesichert', 'secured'], keine_netze: ['Keine WLANs gefunden – trag den Namen unten selbst ein.', 'No Wi-Fi found – enter its name below.'],
     wlan_fehler: ['Mit „{ssid}“ hat es nicht geklappt. Stimmt das Passwort?', 'Couldn’t connect to “{ssid}”. Is the password right?'],
     wlan_stick: ['Das WLAN vom USB-Stick hat nicht geklappt – wähle es hier noch einmal.', 'The Wi-Fi from the USB stick didn’t work – choose it here again.'],
+    grund_passwort: ['Der Router hat das Passwort für „{ssid}“ abgelehnt.', 'The router rejected the password for “{ssid}”.'],
+    grund_nicht_gefunden: ['„{ssid}“ war nicht zu finden – stimmt der Name genau (Groß-/Kleinschreibung), und ist der Router in Reichweite?', '“{ssid}” could not be found – is the name exactly right (upper/lower case), and is the router in range?'],
+    grund_keine_adresse: ['Mit „{ssid}“ verbunden, aber der Router hat keine Adresse vergeben.', 'Connected to “{ssid}”, but the router didn’t hand out an address.'],
     wlan_eingabe: ['Das Passwort hat 8 bis 63 Zeichen.', 'The password has 8 to 63 characters.'],
     wechsel_text: ['Verbinde dein Handy oder deinen PC wieder mit „{ssid}“ und öffne:', 'Connect your phone or PC to “{ssid}” again and open:'],
     z_netz: ['Netzwerk', 'Network'], z_wlan: ['WLAN „{ssid}“', 'Wi-Fi “{ssid}”'], unbekannt: ['Unbekannter Fehler.', 'Unknown error.'],
@@ -321,7 +324,9 @@ button.zurueck { background: rgba(255,244,230,.08); color: var(--text); border: 
     const n = info.netz || {};
     const f = $('[data-wlan-fehler]');
     f.hidden = !n.fehler;
-    f.innerHTML = n.fehler === 'stick' ? tx('wlan_stick') : n.fehler ? tx('wlan_fehler', { ssid: esc(wlanWahl.ssid || '') }) : '';
+    const grundSsid = esc((n.fehler === 'stick' ? n.stick_ssid : wlanWahl.ssid) || '');
+    const grund = n.grund && T['grund_' + n.grund] ? ' ' + tx('grund_' + n.grund, { ssid: grundSsid }) : '';
+    f.innerHTML = n.fehler === 'stick' ? tx('wlan_stick') + grund : n.fehler ? (grund ? grund.trim() : tx('wlan_fehler', { ssid: esc(wlanWahl.ssid || '') })) : '';
     const staerke = (d) => tx(d >= -60 ? 'stark' : d >= -72 ? 'mittel' : 'schwach');
     const balken = (d) => (d >= -60 ? '▂▄▆' : d >= -72 ? '▂▄' : '▂');
     $('[data-netze]').innerHTML = (n.netze || []).map((x) => `<button class="wahl" data-ssid="${esc(x.ssid)}" data-sicher="${x.sicher ? 1 : 0}" aria-pressed="${!wlanWahl.anders && x.ssid === wlanWahl.ssid}">

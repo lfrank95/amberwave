@@ -263,13 +263,15 @@ def wlan_setzen(w):
             wlan.zugang_speichern(P(wlan.DATEN_DATEI), ssid, pw)
             wlan_wechsel['stand'] = 'ok'
             return
-        wlan.verbinden(dev, ssid, pw)
-        if wlan.warten_auf_adresse(dev, 45) and (wlan.verbindung(dev) or {}).get('ssid') == ssid:
-            wlan.zugang_speichern(wlan.DATEN_DATEI, ssid, pw)
+        ok, grund, kompatibel = wlan.verbinden_und_warten(dev, ssid, pw)
+        if ok and (wlan.verbindung(dev) or {}).get('ssid') == ssid:
+            wlan.zugang_speichern(wlan.DATEN_DATEI, ssid, pw, kompatibel)
             wlan_wechsel['stand'] = 'ok'
             return
+        wlan_wechsel['grund'] = grund or 'nicht_gefunden'
         if alt:
-            wlan.verbinden(dev, alt['ssid'], alt.get('passwort', ''))
+            wlan.verbinden(dev, alt['ssid'], alt.get('passwort', ''), bool(alt.get('kompatibel')))
+            wlan.status('')
         else:
             wlan.trennen(dev)
         wlan_wechsel['stand'] = 'fehler'

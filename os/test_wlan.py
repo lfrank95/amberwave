@@ -127,6 +127,17 @@ def hotspot(seriell, t0):
     melden('notice', 'Hotspot', f'Handy im Hotspot, DNS und Prüfseite → Einrichtung, Heim-WLAN gewählt; Gerät als {heim_adresse(info)} im Heimnetz nach {int(time.time() - t0)} s · ' + ' | '.join(z))
 
 
+def stick_falsch(seriell, t0):
+    info = warten(lambda: (lambda i: i if i['netz'].get('fehler') else None)(holen('/api/info')), 240)
+    if not info:
+        raise RuntimeError(f'kein Fehler gemeldet: {holen("/api/info").get("netz")}')
+    if info['netz'].get('fehler') != 'stick' or info['netz'].get('grund') != 'passwort':
+        raise RuntimeError(f'falscher Grund: {info["netz"]}')
+    melden('notice', 'WLAN vom Stick, falsches Passwort', f'als „Passwort abgelehnt“ erkannt nach {int(time.time() - t0)} s')
+
+
 lauf('stick', 'WLAN vom Stick', '', ['AW-Test-Heim', 'testpasswort1'], stick)
+lauf('stick-spaet', 'WLAN vom Stick, Karte kommt spät', 'aw.test=spaet', ['AW-Test-Heim', 'testpasswort1'], stick)
+lauf('stick-falsch', 'WLAN vom Stick, falsches Passwort', '', ['AW-Test-Heim', 'falschespasswort'], stick_falsch)
 lauf('hotspot', 'Hotspot', 'aw.test=ohne-kabel', None, hotspot)
 sys.exit(1 if fehler else 0)

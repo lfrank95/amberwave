@@ -17,7 +17,7 @@ TYPEN = {'.html': 'text/html; charset=utf-8', '.svg': 'image/svg+xml', '.woff2':
 laeuft = threading.Lock()
 gestartet = False
 # Netz für die Einrichtung: Kabel, WLAN vom Stick oder – wenn es nichts davon gibt – der eigene Hotspot
-NETZ = {'wlan': False, 'hotspot': False, 'hotspot_ssid': wlan.HOTSPOT_SSID, 'ssid': None, 'netze': [], 'fehler': None, 'wechselt': False}
+NETZ = {'wlan': False, 'hotspot': False, 'hotspot_ssid': wlan.HOTSPOT_SSID, 'ssid': None, 'netze': [], 'fehler': None, 'grund': None, 'stick_ssid': None, 'wechselt': False}
 hotspot = None
 
 
@@ -32,20 +32,23 @@ def test_ohne_kabel():
 def netz_einrichten():
     """Beim Start: WLAN vom Stick versuchen, dann bis zu 45 s auf irgendein Netz warten, sonst Hotspot"""
     global hotspot
-    dev = wlan.schnittstelle()
+    # an echter Hardware ist die WLAN-Karte beim Start oft noch nicht da (Firmware lädt, udev benennt um)
+    dev = wlan.schnittstelle_abwarten(40)
     NETZ['wlan'] = bool(dev)
     if not dev:
+        wlan.status('Keine WLAN-Karte erkannt – bitte ein Netzwerkkabel einstecken')
         return
     ohne = tuple(n for n in os.listdir('/sys/class/net') if n != dev) if test_ohne_kabel() else ()
     z = wlan.stick_zugang()
     if z:
-        wlan.verbinden(dev, z['ssid'], z['passwort'])
-        if wlan.warten_auf_adresse(dev, 45):
+        NETZ['stick_ssid'] = z['ssid']
+        ok, grund, kompatibel = wlan.verbinden_und_warten(dev, z['ssid'], z['passwort'])
+        if ok:
             NETZ['ssid'] = z['ssid']
-            wlan.zugang_speichern(wlan.LIVE_DATEI, z['ssid'], z['passwort'])
+            wlan.zugang_speichern(wlan.LIVE_DATEI, z['ssid'], z['passwort'], kompatibel)
             return
         wlan.trennen(dev)
-        NETZ['fehler'] = 'stick'
+        NETZ.update(fehler='stick', grund=grund)
     else:
         ende = time.time() + 45
         while time.time() < ende and not wlan.irgendein_netz(ohne):
@@ -64,14 +67,14 @@ def wlan_wechseln(ssid, passwort):
     if hotspot:
         hotspot.stoppen()
     NETZ['hotspot'] = False
-    wlan.verbinden(dev, ssid, passwort)
-    if wlan.warten_auf_adresse(dev, 45):
-        wlan.zugang_speichern(wlan.LIVE_DATEI, ssid, passwort)
-        NETZ.update(ssid=ssid, fehler=None, wechselt=False)
+    ok, grund, kompatibel = wlan.verbinden_und_warten(dev, ssid, passwort)
+    if ok:
+        wlan.zugang_speichern(wlan.LIVE_DATEI, ssid, passwort, kompatibel)
+        NETZ.update(ssid=ssid, fehler=None, grund=None, wechselt=False)
         return
     wlan.trennen(dev)
     NETZ['netze'] = wlan.scannen(dev) or NETZ['netze']
-    NETZ.update(fehler='verbindung', wechselt=False, hotspot=hotspot.starten() if hotspot else False)
+    NETZ.update(fehler='verbindung', grund=grund, wechselt=False, hotspot=hotspot.starten() if hotspot else False)
 
 
 def secure_boot():
@@ -134,7 +137,7 @@ def installieren(w):
                AW_MUSIK_ART='intern', AW_CODE=CODE)
     z = wlan.zugang_lesen(wlan.LIVE_DATEI)
     if z:
-        env.update(AW_WLAN_SSID=z['ssid'], AW_WLAN_PASSWORT=z.get('passwort', ''))
+        env.update(AW_WLAN_SSID=z['ssid'], AW_WLAN_PASSWORT=z.get('passwort', ''), AW_WLAN_KOMPATIBEL='1' if z.get('kompatibel') else '')
     if m.get('art') == 'platte':
         t = next((x for x in musik if x['uuid'] == m.get('uuid') and x['platte'] != ziel['name']), None)
         if not t:

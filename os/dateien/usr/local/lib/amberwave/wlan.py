@@ -20,6 +20,7 @@ DATEN_DATEI = '/daten/system/wlan.json'
 LIVE_DATEI = '/run/amberwave/wlan.json'
 NETZ_DATEI = '/etc/systemd/network/25-wlan.network'
 HOTSPOT_NETZ = '/run/systemd/network/05-aw-hotspot.network'
+STATUS_DATEI = '/run/amberwave/wlan-status'   # eine Zeile für den Bildschirm des Geräts (leer/fehlt: nichts zu sagen)
 
 
 def _aus(cmd, timeout=20):
@@ -55,6 +56,37 @@ def schnittstelle():
         if os.path.isdir(f'/sys/class/net/{n}/wireless') or os.path.exists(f'/sys/class/net/{n}/phy80211'):
             return n
     return ''
+
+
+def status(text):
+    """Zeile für den Bildschirm (anzeige.sh): was das WLAN gerade tut oder woran es scheitert"""
+    try:
+        if text:
+            os.makedirs(os.path.dirname(STATUS_DATEI), exist_ok=True)
+            with open(STATUS_DATEI + '.neu', 'w') as f:
+                f.write(text)
+            os.replace(STATUS_DATEI + '.neu', STATUS_DATEI)
+        elif os.path.exists(STATUS_DATEI):
+            os.unlink(STATUS_DATEI)
+    except OSError:
+        pass
+
+
+def schnittstelle_abwarten(sekunden=40):
+    """WLAN-Karte abwarten: an echter Hardware lädt der Treiber seine Firmware erst nach dem Start, und udev benennt die
+    Schnittstelle danach noch um (wlan0 → wlp0s20f3). Fertig, wenn ein Name zwei Sekunden lang stehen bleibt."""
+    _tun(['udevadm', 'settle', '-t', '15'], 20)
+    ende = time.time() + sekunden
+    letzte, seit = '', time.time()
+    while True:
+        dev = schnittstelle()
+        if dev != letzte:
+            letzte, seit = dev, time.time()
+        elif dev and time.time() - seit >= 2:
+            return dev
+        if time.time() > ende:
+            return dev
+        time.sleep(0.5)
 
 
 def hotspot_moeglich(dev):
@@ -111,11 +143,15 @@ def _psk(ssid, passwort):
     return hashlib.pbkdf2_hmac('sha1', passwort.encode(), ssid.encode(), 4096, 32).hex()
 
 
-def verbinden(dev, ssid, passwort):
-    """WLAN-Zugang einrichten (wpa_supplicant + DHCP über systemd-networkd) und Verbindung starten"""
+def verbinden(dev, ssid, passwort, kompatibel=False):
+    """WLAN-Zugang einrichten (wpa_supplicant + DHCP über systemd-networkd) und Verbindung starten.
+    kompatibel: nur klassisches WPA2 (ohne WPA3 und ohne geschützte Verwaltungsrahmen) – manche Treiber und Router kommen mit
+    der vollen Liste nicht zurecht."""
     zeilen = [f'ctrl_interface=/run/wpa_supplicant', 'update_config=0', f'country={LAND}', '', 'network={',
               f'  ssid={binascii.hexlify(ssid.encode()).decode()}', '  scan_ssid=1']
-    if passwort:
+    if passwort and kompatibel:
+        zeilen += ['  key_mgmt=WPA-PSK', f'  psk={_psk(ssid, passwort)}']
+    elif passwort:
         zeilen += ['  key_mgmt=WPA-PSK WPA-PSK-SHA256 SAE', f'  psk={_psk(ssid, passwort)}', '  ieee80211w=1']
         if '"' not in passwort and '\n' not in passwort and len(passwort) < 64:
             zeilen.append(f'  sae_password="{passwort}"')   # WPA3 braucht das Passwort selbst
@@ -137,6 +173,51 @@ def verbinden(dev, ssid, passwort):
     _tun(['networkctl', 'reload'])
     _tun(['systemctl', 'restart', f'wpa_supplicant@{dev}'])
     _tun(['networkctl', 'reconfigure', dev])
+
+
+def wpa_zustand(dev):
+    """Zustand von wpa_supplicant: SCANNING, ASSOCIATING, 4WAY_HANDSHAKE, COMPLETED … ('' = unbekannt)"""
+    m = re.search(r'^wpa_state=(\S+)', _aus(['wpa_cli', '-p', '/run/wpa_supplicant', '-i', dev, 'status'], 5), re.M)
+    return m.group(1) if m else ''
+
+
+def _versuch(dev, ssid, passwort, sekunden, kompatibel):
+    """Ein Verbindungsversuch: (True, '') oder (False, Grund) – passwort / nicht_gefunden / keine_adresse"""
+    verbinden(dev, ssid, passwort, kompatibel)
+    ende = time.time() + sekunden
+    gesehen = set()
+    while time.time() < ende:
+        if adresse(dev):
+            return True, ''
+        z = wpa_zustand(dev)
+        if z:
+            gesehen.add(z)
+        time.sleep(1)
+    if 'COMPLETED' in gesehen:
+        return False, 'keine_adresse'
+    if gesehen & {'ASSOCIATING', 'ASSOCIATED', '4WAY_HANDSHAKE', 'GROUP_HANDSHAKE', 'AUTHENTICATING'}:
+        return False, 'passwort'
+    return False, 'nicht_gefunden'
+
+
+def verbinden_und_warten(dev, ssid, passwort, sekunden=45, kompatibel=False):
+    """Verbinden und auf eine Adresse warten; klappt es nicht, noch einmal in der anderen Art (nur klassisches WPA2 bzw. voll).
+    kompatibel: zuerst nur WPA2 (hat beim letzten Mal so geklappt). Ergebnis: (True, '', kompatibel) oder (False, Grund, False).
+    Schreibt den Stand auch für den Bildschirm."""
+    status(f'WLAN „{ssid}“: verbinde …')
+    ok, grund = _versuch(dev, ssid, passwort, sekunden, kompatibel)
+    if not ok and passwort:
+        kompatibel = not kompatibel
+        status(f'WLAN „{ssid}“: zweiter Versuch …')
+        ok, grund2 = _versuch(dev, ssid, passwort, 30, kompatibel)
+        grund = grund2 if grund2 != 'nicht_gefunden' else grund
+    if ok:
+        status('')
+        return True, '', kompatibel
+    status({'passwort': f'WLAN „{ssid}“: Passwort abgelehnt',
+            'keine_adresse': f'WLAN „{ssid}“: verbunden, aber keine Adresse vom Router',
+            'nicht_gefunden': f'WLAN „{ssid}“: nicht gefunden (Name richtig? in Reichweite?)'}.get(grund, f'WLAN „{ssid}“: keine Verbindung'))
+    return False, grund, False
 
 
 def trennen(dev):
@@ -266,12 +347,12 @@ def zugang_lesen(pfad):
         return None
 
 
-def zugang_speichern(pfad, ssid, passwort):
+def zugang_speichern(pfad, ssid, passwort, kompatibel=False):
     os.makedirs(os.path.dirname(pfad), exist_ok=True)
     alt = os.umask(0o077)
     try:
         with open(pfad + '.neu', 'w') as f:
-            json.dump({'ssid': ssid, 'passwort': passwort}, f)
+            json.dump({'ssid': ssid, 'passwort': passwort, **({'kompatibel': True} if kompatibel else {})}, f)
         os.replace(pfad + '.neu', pfad)
     finally:
         os.umask(alt)
@@ -391,10 +472,16 @@ def dns_antwort(frage, ip):
 # ---------- installiertes System ----------
 def beim_start():
     """Installiertes System: mit dem gespeicherten WLAN verbinden (wenn es eine Karte und Zugangsdaten gibt)"""
-    dev = schnittstelle()
     z = zugang_lesen(DATEN_DATEI)
-    if dev and z:
-        verbinden(dev, z['ssid'], z.get('passwort', ''))
+    if not z:
+        return
+    dev = schnittstelle_abwarten(40)
+    if not dev:
+        status('Keine WLAN-Karte erkannt')
+        return
+    ok, _grund, kompatibel = verbinden_und_warten(dev, z['ssid'], z.get('passwort', ''), kompatibel=bool(z.get('kompatibel')))
+    if ok and kompatibel != bool(z.get('kompatibel')):
+        zugang_speichern(DATEN_DATEI, z['ssid'], z.get('passwort', ''), kompatibel)
 
 
 if __name__ == '__main__':

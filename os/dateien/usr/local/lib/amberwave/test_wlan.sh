@@ -8,6 +8,12 @@
 set -u
 [ "${1:-}" = handy ] && HANDY=1 || HANDY=0
 melde() { echo "AWTEST $*" > /dev/ttyS0; echo "AWTEST $*"; }
+# aw.test=spaet: die Karte taucht wie an echter Hardware erst nach dem Start der Einrichtung auf (Firmware, Umbenennen)
+if grep -q 'aw.test=spaet' /proc/cmdline && [ "${1:-}" != spaet ] && [ "$HANDY" = 0 ]; then
+  setsid "$0" spaet >/dev/null 2>&1 < /dev/null &
+  exit 0
+fi
+[ "${1:-}" = spaet ] && { sleep 12; melde "karte kommt spaet"; }
 if [ "$HANDY" = 0 ]; then
 modprobe mac80211_hwsim radios=3 || { melde "fehler hwsim fehlt"; exit 1; }
 for i in $(seq 1 20); do [ -d /sys/class/net/wlan2 ] && break; sleep 0.5; done
