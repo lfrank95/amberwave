@@ -26,5 +26,9 @@ ENV AMBERWAVE_AIO=1 \
 LABEL org.opencontainers.image.title="Amberwave (All-in-One)" \
       org.opencontainers.image.description="Self-hosted music server – app, MariaDB 11.8 LTS and Cloudflare Tunnel in one container"
 
+# Systemdateien von Amberwave OS: das Gerät übernimmt sie beim Update (os_dateien.sh) – auf anderen Systemen ungenutzt
+COPY os/dateien /opt/amberwave-os
+RUN chmod +x /opt/amberwave-os/usr/local/lib/amberwave/* && test -x /opt/amberwave-os/usr/local/lib/amberwave/os_dateien.sh   # wie os/bauen.sh
+
 # Stoppen braucht etwas Zeit (Datenbank sauber herunterfahren): docker run --stop-timeout 60 bzw. in der Unraid-Vorlage gesetzt
 STOPSIGNAL SIGTERM
