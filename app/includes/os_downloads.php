@@ -212,7 +212,7 @@ function osdl_indexer_liste(): array
 /** Usenet-Indexer, die Prowlarr kennt (Vorlagen samt Voreinstellungen), flach – zwischengespeichert für einen Tag */
 function osdl_vorlagen_roh(): array
 {
-    $datei = konfig()['pfade']['cache'] . '/prowlarr-vorlagen.json';
+    $datei = konfig()['pfade']['cache'] . '/prowlarr-vorlagen-2.json';
     $c = @json_decode((string) @file_get_contents($datei), true);
     if (is_array($c) && ($c['zeit'] ?? 0) > time() - 86400 && !empty($c['liste'])) {
         return $c['liste'];
@@ -275,8 +275,10 @@ function osdl_vorlagen(): array
                 $url = (string) ($f['value'] ?? '');
             }
         }
-        $aus[] = ['schluessel' => osdl_vorlage_schluessel($v), 'name' => (string) ($v['name'] ?? ''), 'url' => $url ?: (string) (($v['indexerUrls'] ?? [])[0] ?? ''),
-            'privat' => (string) ($v['privacy'] ?? ''), 'allgemein' => !$url && empty($v['indexerUrls']), 'felder' => osdl_felder($v)];
+        $url = $url ?: (string) (array_values(array_filter((array) ($v['indexerUrls'] ?? []), 'strlen'))[0] ?? '');
+        // ohne Adresse = allgemeine Vorlage („Generic Newznab“): Adresse trägt man selbst ein
+        $aus[] = ['schluessel' => osdl_vorlage_schluessel($v), 'name' => (string) ($v['name'] ?? ''), 'url' => $url,
+            'privat' => (string) ($v['privacy'] ?? ''), 'allgemein' => $url === '', 'felder' => osdl_felder($v)];
     }
     // bekannte Indexer alphabetisch, die allgemeinen Vorlagen (eigene Adresse) ans Ende
     usort($aus, static fn($a, $b) => ($a['allgemein'] <=> $b['allgemein']) ?: strnatcasecmp($a['name'], $b['name']));
