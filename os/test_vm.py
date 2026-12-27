@@ -159,6 +159,7 @@ def usb_test(q):
     melden('notice', 'Übernehmen', f"{k['dateien']} Musikdateien nach „{k['ordner']}“ kopiert, Einlesen angestoßen ({k['danach']})")
     a = warten(lambda: (api('/suche?q=' + urllib.parse.quote('Eins')).get('tracks') or None), 240, 'Die Musik vom Stick taucht nach dem Einlesen nicht in der Bibliothek auf')
     melden('notice', 'Bibliothek', f"eingelesen: {len(a)} Treffer für „Eins“")
+    api.tok = tok
     downloads_test(api)
 
 
@@ -167,12 +168,30 @@ def downloads_test(api):
     wirklich an SABnzbd bzw. Prowlarr geprüft (beide gibt es hier nicht → abgelehnt mit deren Meldung)"""
     api('/admin/geraet/downloads-an', {})
     t0 = time.time()
+    letzter = {}
     def laeuft():
-        d = api('/admin/geraet/downloads')
+        try:
+            d = api('/admin/geraet/downloads')
+        except Exception as e:
+            letzter['d'] = repr(e)[:300]
+            raise
+        letzter['d'] = d
         if d.get('stand') == 'fehler':
             raise RuntimeError('Downloads einschalten: ' + json.dumps(d)[:400])
         return d if d.get('stand') == 'laeuft' else None
-    d = warten(laeuft, 900, 'SABnzbd/Prowlarr laufen nach 15 Minuten nicht')
+    try:
+        d = warten(laeuft, 900, 'SABnzbd/Prowlarr laufen nach 15 Minuten nicht')
+    except TimeoutError:
+        print('Letzter Stand:', json.dumps(letzter.get('d'), ensure_ascii=False)[:600])
+        try:
+            req = urllib.request.Request(BASIS + '/api/v1/admin/geraet/protokoll', headers={'Authorization': 'Bearer ' + api.tok})
+            text = urllib.request.urlopen(req, timeout=60).read().decode('utf-8', 'replace')
+            for teil in text.split('===== ')[1:]:
+                if teil.startswith(('Container', 'SABnzbd', 'Prowlarr', 'System')):
+                    print('===== ' + teil[-6000:])
+        except Exception as e:
+            print('Protokoll nicht lesbar:', e)
+        raise
     if not d.get('verknuepft') or d.get('server') != [] or d.get('indexer') != []:
         raise RuntimeError('Nicht verknüpft oder API-Schlüssel passen nicht: ' + json.dumps(d)[:400])
     melden('notice', 'Downloads', f'SABnzbd und Prowlarr laufen nach {time.time() - t0:.0f} s, Amberwave hat sich selbst verbunden')
