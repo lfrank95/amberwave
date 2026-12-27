@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1-beta.36 – Amberwave OS: Wi-Fi from the USB stick on real hardware
+- **The Wi-Fi entered in the USB creator now also works on real devices (e.g. Intel NUC).** On real hardware the Wi-Fi card only appears a few seconds after start-up (the driver loads its firmware, then the card is renamed). Setup looked for it immediately, found nothing and gave up on Wi-Fi – without the hotspot and without a message. It now waits up to 40 seconds for the card, both during setup and when the installed system starts.
+- **Second attempt with plain WPA2:** if the connection fails, Amberwave OS tries once more with classic WPA2 only (without WPA3 and protected management frames), which some drivers and routers need. The way that worked is remembered.
+- **Why it failed is now shown** – on the device's screen and on the setup page: password rejected, network not found (name exactly right? in range?), or connected but no address from the router. If no Wi-Fi card is found at all, the screen says so.
+
 ## 0.9.1-beta.35 – Taskbar preview fixed
 - **Taskbar preview: buttons are back, now with the cover.** The approach from beta.33 (a separate preview registered as a "tab") was not shown by Windows 11 and took the previous/play/next buttons with it. The client now sets the cover as the preview image of its own window through a small built-in module (Windows only allows this to the program that owns the window); the buttons stay as before. Hovering the preview still shows the whole window. Without a cover, or if Windows refuses, the previous preview is used; the client log says why.
 
