@@ -128,7 +128,13 @@ def usb_test(q):
                 raise   # vorübergehend (warten() versucht es weiter)
             raise RuntimeError(f'{pfad}: HTTP {e.code} {e.read()[:300]!r}')
 
-    vorher = api('/admin/geraet/usb')
+    try:
+        vorher = api('/admin/geraet/usb')
+    except RuntimeError as e:
+        if 'HTTP 404' in str(e):   # Amberwave-Paket auf dem Stick ist älter als dieses Image (vor beta.37)
+            melden('warning', 'USB-Stick', 'übersprungen – das Amberwave-Paket auf dem Stick kennt „Vom Stick übernehmen“ noch nicht')
+            return
+        raise
     if vorher.get('sticks'):
         raise RuntimeError('Ohne Musik-Stick meldet das Gerät schon einen: ' + json.dumps(vorher)[:300])
     img = musikstick()
