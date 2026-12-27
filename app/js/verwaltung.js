@@ -5,6 +5,16 @@ import { t, tn, zahl as zahlI, locale } from './i18n.js';
 import { h, icon, dauer, datum, datumZeit, datumEingabe, groesse, kuenstlerText, toast, dialog, bestaetigen, menue, mbDatum, coverHtml, morph, bind } from './ui.js';
 import { TYP_NAMEN, ZUSATZ_NAMEN, KUENSTLER_TYP, land, leer } from './bausteine.js';
 import { netzweg } from './netzweg.js';
+
+// Treffer, der schon einmal geholt wurde: gescheitert (dieselbe NZB scheitert meist wieder) oder schon geladen
+function frueherHtml(f) {
+  if (!f) return '';
+  const am = datum(String(f.am).slice(0, 10));
+  const titel = [t('Dieselbe NZB scheitert meist wieder – was beim Usenet-Anbieter fehlt, kommt selten zurück.'), f.meldung].filter(Boolean).join('\n');
+  return f.status === 'fehler'
+    ? `<span class="dl-frueher dl-frueher-schlecht" title="${h(titel)}">${icon('warnung', 13)}${h(t('Schon gescheitert am {datum}', { datum: am }))}</span>`
+    : `<span class="dl-frueher dl-frueher-gut">${icon('haken', 13)}${h(t('Schon geladen am {datum}', { datum: am }))}</span>`;
+}
 import { sortierPanel } from './sortieren.js';
 import { usbPanel } from './usbstick.js';
 import { gemerktAus, merken, scrollSetzen } from './merker.js';
@@ -261,11 +271,11 @@ function downloadsPanel(app, box, signal, sichtbar, zaehler) {
           return `<button type="button" class="dl-art" data-idx="${h(q)}" aria-pressed="${idxFilter === q}" ${anzahl || !q ? '' : 'disabled'}>${q ? h(q) : t('Alle')} <small>${anzahl}</small></button>`;
         }).join('')}</div>` : ''}
         ${!liste.length && basis.length ? `<p class="hinweis dl-tipp">${t('Keine Treffer mit diesen Filtern.')}</p>` : ''}
-        ${liste.map((tr) => `<div class="dl-zeile${tr.passend === false ? ' unpassend' : ''}">
+        ${liste.map((tr) => `<div class="dl-zeile${tr.passend === false ? ' unpassend' : ''}${tr.frueher?.status === 'fehler' ? ' gescheitert' : ''}">
           ${qualiBadge(tr.qualitaet)}
-          <div class="dl-titel"><b title="${h(tr.titel)}">${h(tr.titel)}</b><small><i class="dl-mobil">${groesse(tr.groesse)} · ${alter(tr.alter_tage)} · </i>${h(tr.indexer)}${mehrClients && tr.client_name ? ` <span class="dl-client">→ ${h(tr.client_name)}</span>` : ''}${tr.auch?.length ? ` <span title="${h(t('Gleiches Release auch bei {indexer}', { indexer: tr.auch.join(', ') }))}">+${tr.auch.length}</span>` : ''}${tr.kategorien?.length ? ` · ${h(tr.kategorien.join(', '))}` : ''}${tr.passend === false ? ` · <em>${h(tr.grund)}</em>` : ''}</small></div>
+          <div class="dl-titel"><b title="${h(tr.titel)}">${h(tr.titel)}</b><small><i class="dl-mobil">${groesse(tr.groesse)} · ${alter(tr.alter_tage)} · </i>${h(tr.indexer)}${mehrClients && tr.client_name ? ` <span class="dl-client">→ ${h(tr.client_name)}</span>` : ''}${tr.auch?.length ? ` <span title="${h(t('Gleiches Release auch bei {indexer}', { indexer: tr.auch.join(', ') }))}">+${tr.auch.length}</span>` : ''}${tr.kategorien?.length ? ` · ${h(tr.kategorien.join(', '))}` : ''}${tr.passend === false ? ` · <em>${h(tr.grund)}</em>` : ''}</small>${frueherHtml(tr.frueher)}</div>
           <span class="dl-wert">${groesse(tr.groesse)}</span><span class="dl-wert">${alter(tr.alter_tage)}</span><span class="dl-wert" title="${t('So oft geladen')}">${tr.grabs != null ? `${zahl(tr.grabs)}×` : ''}</span>
-          <button type="button" class="btn btn-klein" data-dl-holen="${tr.nr}" ${(tr.client_bereit ?? s.sab) ? '' : 'disabled'} title="${h(tr.client_name ? t('Lädt mit {client}', { client: tr.client_name }) : '')}">${tr.geholt ? t('Geholt ✓') : t('Holen')}</button>
+          <button type="button" class="btn btn-klein${tr.frueher?.status === 'fehler' && !tr.geholt ? ' btn-zweit' : ''}" data-dl-holen="${tr.nr}" ${(tr.client_bereit ?? s.sab) ? '' : 'disabled'} title="${h(tr.client_name ? t('Lädt mit {client}', { client: tr.client_name }) : '')}">${tr.geholt ? t('Geholt ✓') : tr.frueher?.status === 'fehler' ? t('Nochmal') : t('Holen')}</button>
         </div>`).join('')}
         ${versteckt ? `<button type="button" class="dl-mehr" data-dl-alle>${alleZeigen ? tn(versteckt, 'ein unpassender Treffer wieder ausblenden', '{n} unpassende Treffer wieder ausblenden') : tn(versteckt, 'ein unpassender Treffer ausgeblendet (fehlendes Wort, keine Musik) – anzeigen', '{n} unpassende Treffer ausgeblendet (fehlendes Wort, keine Musik) – anzeigen')}</button>` : ''}
         ${!passend.length && !versteckt ? '' : !passend.length ? `<p class="hinweis dl-tipp">${t('Tipp: Schreibweise prüfen, weniger Wörter, „genaue Wortfolge“ in Anführungszeichen oder -wort zum Ausschließen.')}</p>` : ''}

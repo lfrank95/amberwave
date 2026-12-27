@@ -1740,5 +1740,9 @@
  "in 1 Ordner": "in 1 folder",
  "in {n} Ordnern": "in {n} folders",
  "{n} von {gesamt} Musikdateien · {kopiert} von {alles}": "{n} of {gesamt} music files · {kopiert} of {alles}",
- "Übernehmen …": "Take over …"
+ "Übernehmen …": "Take over …",
+ "Nochmal": "Retry",
+ "Dieselbe NZB scheitert meist wieder – was beim Usenet-Anbieter fehlt, kommt selten zurück.": "The same NZB usually fails again – what is missing at the Usenet provider rarely comes back.",
+ "Schon gescheitert am {datum}": "Already failed on {datum}",
+ "Schon geladen am {datum}": "Already downloaded on {datum}"
 }

@@ -888,6 +888,36 @@ function dl_relevanz(array $such, string $titel, array $kategorien): array
  * auf dem Server, der Browser bekommt eine Such-ID. $kuenstler/$album (aus der Diskografie) erlauben Newznab-Indexern die
  * Musiksuche (t=music).
  */
+/**
+ * Treffer, die schon einmal geholt wurden, markieren: 'frueher' => [status fehler|geladen, am, meldung]. Erkannt an
+ * derselben GUID beim selben Anbieter oder am gleichen Release-Namen (dieselbe NZB bei einem anderen Indexer). Der jüngste
+ * Versuch zählt – wer ein gescheitertes Release später doch geladen hat, sieht „schon geladen“.
+ * Dieselbe NZB noch einmal zu holen hilft selten: was beim Usenet-Anbieter fehlt, kommt meist nicht wieder.
+ */
+function dl_frueher_markieren(array &$treffer): void
+{
+    $nachGuid = $nachName = [];
+    foreach (db_alle("SELECT titel, guid, quelle_art, quelle_id, status, meldung, angelegt_am FROM downloads
+        WHERE status IN ('fehler', 'fertig', 'importiert') ORDER BY id DESC LIMIT 5000") as $d) {
+        $f = ['status' => $d['status'] === 'fehler' ? 'fehler' : 'geladen', 'am' => (string) $d['angelegt_am'], 'meldung' => mb_substr((string) $d['meldung'], 0, 300)];
+        if ($d['guid'] !== '') {
+            $nachGuid[$d['quelle_art'] . (int) $d['quelle_id'] . '|' . $d['guid']] ??= $f;
+        }
+        $nachName[dl_norm((string) $d['titel'])] ??= $f;
+    }
+    if (!$nachGuid && !$nachName) {
+        return;
+    }
+    foreach ($treffer as &$t) {
+        $f = ($t['guid'] ?? '') !== '' ? ($nachGuid[($t['quelle_art'] ?? '') . (int) ($t['quelle'] ?? 0) . '|' . $t['guid']] ?? null) : null;
+        $f ??= $nachName[dl_norm((string) $t['titel'])] ?? null;
+        if ($f) {
+            $t['frueher'] = $f;
+        }
+    }
+    unset($t);
+}
+
 function dl_suchen(string $begriff, string $kuenstler = '', string $album = ''): array
 {
     dl_aktiv_pruefen();
@@ -984,6 +1014,7 @@ function dl_suchen(string $begriff, string $kuenstler = '', string $album = ''):
             @unlink($f);
         }
     }
+    dl_frueher_markieren($treffer);
     $id = bin2hex(random_bytes(8));
     file_put_contents(dl_suche_ordner() . '/suche-' . $id . '.json', json_encode(['begriff' => $begriff, 'treffer' => $treffer], JSON_UNESCAPED_UNICODE));
     $aus = [];
