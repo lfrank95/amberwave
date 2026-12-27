@@ -99,7 +99,9 @@ CODE_HTTP="$(curl -s -o "$W/hoeren.ogg" -w '%{http_code}' -H "Authorization: Bea
 [ "$CODE_HTTP" = "206" ] && head -c 4 "$W/hoeren.ogg" | grep -q OggS && ok "Reinhören (Opus, $(stat -c %s "$W/hoeren.ogg") Bytes)" || fehler "Reinhören: HTTP $CODE_HTTP"
 
 echo "== Holen: Original (mit Abbruch mittendrin) und Opus"
-api 19952 "$TB" PUT /admin/einstellungen '{"einstellungen":{"connect_runter_mbit":"6","connect_heim_frei":"0"}}' >/dev/null   # gedrosselt, damit der Abbruch den großen Titel trifft
+# gedrosselt, damit der Abbruch den großen Titel trifft – auch nachts („nachts frei“ hebt die Grenze zwischen 0 und 6 Uhr auf,
+# und der Test läuft in der Zeitzone des Containers; ohne das schlug er bei nächtlichen Releases fehl)
+api 19952 "$TB" PUT /admin/einstellungen '{"einstellungen":{"connect_runter_mbit":"6","connect_heim_frei":"0","connect_nachts_frei":"0"}}' >/dev/null
 api 19952 "$TB" POST "/connect/server/$SID/holen" '{"art":"album","id":'"$AID1"',"qualitaet":"original","titel":"Erstes Album"}' >/dev/null
 for i in $(seq 1 40); do
     TEIL="$(sudo find "$W/b/musik" -name '*.amberwave-teil' -size +1M 2>/dev/null | head -n1)"
