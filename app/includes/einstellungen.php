@@ -121,6 +121,10 @@ const EINSTELLUNGEN = [
     'zeitplan_scan_lauf'    => ['env' => '',                      'standard' => '',          'geheim' => false],
     'zeitplan_fanart_lauf'  => ['env' => '',                      'standard' => '',          'geheim' => false],
     'download_scan_noetig'  => ['env' => '',                      'standard' => '0',         'geheim' => false],
+    // Amberwave OS, „Vom Stick übernehmen“ (os_geraet.php): läuft eine Kopie, welche ist abgeschlossen, was folgte
+    'usb_kopie_laeuft'      => ['env' => '',                      'standard' => '0',         'geheim' => false],
+    'usb_kopie_erledigt'    => ['env' => '',                      'standard' => '',          'geheim' => false],
+    'usb_kopie_danach'      => ['env' => '',                      'standard' => '',          'geheim' => false],
     'genre_familien_lauf'   => ['env' => '',                      'standard' => '',          'geheim' => false],   // Tag der letzten Genre-Familien-Berechnung (intern)
     'genre_familien_zeit'   => ['env' => '',                      'standard' => '0',         'geheim' => false],   // Zeitpunkt (Unix) der letzten Genre-Familien-Berechnung (intern)
     'zeitplan_papierkorb_lauf' => ['env' => '',                   'standard' => '',          'geheim' => false],
