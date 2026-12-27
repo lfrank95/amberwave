@@ -49,6 +49,8 @@ if amberwave_anlegen && amberwave_antwortet 300; then
   docker image prune -f >/dev/null 2>&1
   rm -f "$C/update-stand.json"
   echo "[update] fertig"
+  # zugeschaltete Downloads (SABnzbd, Prowlarr): gleich mit auf den neuesten Stand
+  python3 /usr/local/lib/amberwave/geraet.py --downloads-aktualisieren 2>&1 | tail -n 5
   exit 0
 fi
 # zurück auf die alte Version

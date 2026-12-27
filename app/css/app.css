@@ -5667,3 +5667,27 @@ details > summary > h2 > svg:last-child, details > summary > svg:last-child { tr
 .usb-gut .usb-kopf > svg { color: var(--success); }
 .usb-fehler .usb-kopf > svg { color: var(--danger); }
 @keyframes usb-rein { from { opacity: 0; transform: translateY(-6px); } }
+
+/* ---------- Amberwave OS: SABnzbd und Prowlarr auf dem Gerät (Einstellungen › Usenet & Indexer) ---------- */
+.osdl-box { margin-bottom: 18px; }
+.osdl h2 { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.osdl-los { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 4px 18px 18px; }
+.osdl-los small { color: var(--text-muted); }
+.osdl-balken { margin: 4px 18px 20px; }
+.osdl-schritt { padding: 6px 18px 4px; }
+.osdl-schritt + .osdl-schritt { border-top: 1px solid rgba(255,236,214,.06); padding-top: 14px; }
+.osdl-schritt h3 { display: flex; align-items: center; gap: 10px; margin: 0 0 4px; font-size: 1rem; }
+.osdl-schritt h3 .btn { margin-left: auto; }
+.osdl-schritt > .hinweis { margin: 0 0 6px 34px; font-size: .86rem; color: var(--text-muted); }
+.osdl-schritt .dla-liste { padding: 0 0 10px 22px; }
+.osdl-nr { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: .78rem; font-weight: 800; background: rgba(255,244,230,.08); color: var(--text-muted); }
+.osdl-nr.ok { background: rgba(90,200,140,.16); color: var(--success); }
+.osdl-leer { margin: 4px 12px 8px; color: var(--text-leise); font-size: .86rem; }
+.osdl-fuss { display: flex; justify-content: flex-end; padding: 8px 18px 16px; }
+.osdl-form { display: grid; gap: 12px; }
+.osdl-form label, .osdl-wahl { display: grid; gap: 6px; font-weight: 600; font-size: .88rem; }
+.osdl-form .checkbox-zeile { display: flex; font-weight: 500; }
+.osdl-form .hinweis { margin: -4px 0 0; }
+.osdl-reihe { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.osdl-wahl select { min-height: 180px; }
+@media (max-width: 640px) { .osdl-schritt .dla-liste { padding-left: 0; } .osdl-schritt > .hinweis { margin-left: 0; } }

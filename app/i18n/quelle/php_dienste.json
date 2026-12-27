@@ -399,5 +399,19 @@
  "Der USB-Stick ist nicht mehr da.": "The USB stick is no longer there.",
  "Es wird schon ein Stick kopiert.": "A stick is already being copied.",
  "Im Musikordner ist nicht genug Platz frei ({frei} frei, {bedarf} nötig).": "There is not enough free space in the music folder ({frei} free, {bedarf} needed).",
- "Kopieren konnte nicht starten ({grund}).": "Copying could not start ({grund})."
+ "Kopieren konnte nicht starten ({grund}).": "Copying could not start ({grund}).",
+ "SABnzbd und Prowlarr laufen auf diesem Gerät noch nicht.": "SABnzbd and Prowlarr are not running on this device yet.",
+ "SABnzbd antwortet unerwartet (HTTP {status}).": "SABnzbd responds unexpectedly (HTTP {status}).",
+ "Prowlarr antwortet nicht – startet es noch?": "Prowlarr is not responding – is it still starting?",
+ "Bitte die Serveradresse des Usenet-Anbieters angeben, z. B. news.anbieter.de.": "Please enter the server address of the Usenet provider, e.g. news.provider.com.",
+ "Bitte Benutzername und Passwort des Usenet-Zugangs angeben.": "Please enter user name and password of the Usenet account.",
+ "Verbindung zum Usenet-Server klappt nicht: {meldung}": "Connection to the Usenet server fails: {meldung}",
+ "Diesen Zugang gibt es nicht.": "This account doesn't exist.",
+ "Prowlarr antwortet unerwartet (HTTP {status}).": "Prowlarr responds unexpectedly (HTTP {status}).",
+ "Diesen Indexer kennt Prowlarr nicht (mehr). Bitte die Liste neu laden.": "Prowlarr doesn't know this indexer (any more). Please reload the list.",
+ "Bitte „{feld}“ ausfüllen.": "Please fill in “{feld}”.",
+ "Prowlarr kann den Indexer nicht erreichen: {meldung}": "Prowlarr can't reach the indexer: {meldung}",
+ "Prowlarr hat den Indexer nicht angelegt: {meldung}": "Prowlarr didn't add the indexer: {meldung}",
+ "Diesen Indexer gibt es nicht.": "This indexer doesn't exist.",
+ "Die Adresse muss mit http:// oder https:// beginnen.": "The address must start with http:// or https://"
 }

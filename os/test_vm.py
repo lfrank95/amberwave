@@ -159,6 +159,43 @@ def usb_test(q):
     melden('notice', 'Übernehmen', f"{k['dateien']} Musikdateien nach „{k['ordner']}“ kopiert, Einlesen angestoßen ({k['danach']})")
     a = warten(lambda: (api('/suche?q=' + urllib.parse.quote('Eins')).get('tracks') or None), 240, 'Die Musik vom Stick taucht nach dem Einlesen nicht in der Bibliothek auf')
     melden('notice', 'Bibliothek', f"eingelesen: {len(a)} Treffer für „Eins“")
+    downloads_test(api)
+
+
+def downloads_test(api):
+    """SABnzbd und Prowlarr zuschalten (aus dem Internet), Amberwave verknüpft sich selbst; Zugang und Indexer werden
+    wirklich an SABnzbd bzw. Prowlarr geprüft (beide gibt es hier nicht → abgelehnt mit deren Meldung)"""
+    api('/admin/geraet/downloads-an', {})
+    t0 = time.time()
+    def laeuft():
+        d = api('/admin/geraet/downloads')
+        if d.get('stand') == 'fehler':
+            raise RuntimeError('Downloads einschalten: ' + json.dumps(d)[:400])
+        return d if d.get('stand') == 'laeuft' else None
+    d = warten(laeuft, 900, 'SABnzbd/Prowlarr laufen nach 15 Minuten nicht')
+    if not d.get('verknuepft') or d.get('server') != [] or d.get('indexer') != []:
+        raise RuntimeError('Nicht verknüpft oder API-Schlüssel passen nicht: ' + json.dumps(d)[:400])
+    melden('notice', 'Downloads', f'SABnzbd und Prowlarr laufen nach {time.time() - t0:.0f} s, Amberwave hat sich selbst verbunden')
+    def abgelehnt(pfad, daten, erwartet):
+        try:
+            api(pfad, daten, 120)
+        except RuntimeError as e:
+            if 'HTTP 422' in str(e) and erwartet in str(e):
+                return str(e)
+            raise
+        raise RuntimeError(f'{pfad}: hätte abgelehnt werden müssen')
+    m = abgelehnt('/admin/geraet/downloads-server', {'host': 'news.amberwave-test.invalid', 'port': 563, 'ssl': True, 'benutzer': 'x', 'passwort': 'y', 'verbindungen': 8},
+                  'Verbindung zum Usenet-Server')
+    melden('notice', 'Usenet-Zugang', 'SABnzbd prüft und lehnt einen falschen Server ab: ' + m[m.find('klappt'):][:120])
+    v = api('/admin/geraet/downloads/vorlagen', None, 120).get('vorlagen', [])
+    bekannt = next((x for x in v if not x['allgemein'] and [f['name'] for f in x['felder']] == ['apiKey']), None)
+    if len(v) < 10 or not bekannt or not any(x['allgemein'] for x in v):
+        raise RuntimeError(f'Indexer-Liste von Prowlarr unvollständig ({len(v)}): ' + json.dumps(v[:3])[:300])
+    m = abgelehnt('/admin/geraet/downloads-indexer', {'vorlage': bekannt['schluessel'], 'werte': {'apiKey': 'falsch'}}, 'Prowlarr')
+    melden('notice', 'Indexer', f"{len(v)} Usenet-Indexer aus Prowlarr; „{bekannt['name']}“ mit falschem Schlüssel abgelehnt: " + m[m.find('Prowlarr'):][:120])
+    api('/admin/geraet/downloads-aus', {}, 120)
+    if api('/admin/geraet/downloads').get('stand') != 'aus':
+        raise RuntimeError('Ausschalten hat nicht geklappt')
 
 
 vm = subprocess.Popen(['qemu-system-x86_64', '-machine', 'q35,accel=kvm,smm=on', '-global', 'driver=cfi.pflash01,property=secure,value=on', '-cpu', 'host', '-m', '4096', '-smp', '2',

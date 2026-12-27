@@ -61,7 +61,7 @@ if (!function_exists('konfig')) {
         }
 
         $k = [
-            'version' => '0.9.1-beta.37',
+            'version' => '0.9.1-beta.38',
             'zeitzone' => date_default_timezone_get(),
             'db' => [
                 'host' => $env('DB_HOST', 'db'),
@@ -113,7 +113,8 @@ if (!function_exists('konfig')) {
                 'cache' => rtrim(aw_pfad($env('PFAD_CACHE', '/cache')), '/'),
                 'backups' => rtrim(aw_pfad($env('PFAD_BACKUPS', '/backups')), '/'),
                 // Fertige Downloads von SABnzbd (Kategorie-Ordner, im Container eingebunden – siehe DOWNLOAD_PFAD)
-                'downloads' => rtrim(aw_pfad($env('PFAD_DOWNLOADS', '/downloads')), '/'),
+                // Amberwave OS: SABnzbd auf dem Gerät legt sie unter /appdata/downloads ab (Einstellungen › Usenet & Indexer)
+                'downloads' => rtrim(aw_pfad($env('PFAD_DOWNLOADS', getenv('AMBERWAVE_OS') === '1' ? '/appdata/downloads' : '/downloads')), '/'),
             ],
             'scan' => [
                 'dateitypen' => array_map('strtolower', $liste('SCAN_DATEITYPEN', 'flac,mp3,m4a,m4b,mp4,aac,ogg,oga,opus,wav,aif,aiff,wv,ape,alac,dsf,dff,wma,mka,mpc')),

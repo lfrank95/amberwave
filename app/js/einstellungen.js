@@ -19,6 +19,7 @@ import { heimnetzZeichnen } from './heimnetz.js';
 import { falzStatus, falzBericht, falzWahl, falzWahlSetzen } from './falz.js';
 import { vstKarte } from './vstbrowser.js';
 import { downloadAnbieterPanel } from './dl_anbieter.js';
+import { osDownloadsPanel } from './os_downloads.js';
 import { offline, offlineStufen, offlineAktuell, offlineWunsch } from './offline.js';
 import { offlineAn, offlineQualitaetText } from './offline_ui.js';
 import { android, androidJson, androidRufen } from './android.js';
@@ -1217,10 +1218,19 @@ async function zugangZeichnen(app, inhalt, signal) {
   tunnelEinrichten(inhalt.querySelector('[data-tunnel]'), signal);
 }
 
-async function downloadsZeichnen(app, inhalt, signal) {
+async function downloadsZeichnen(app, inhalt, signal, osdlBox = null) {
   await serverLaden(signal);
-  // Schalter „Usenet-Downloads verwenden“ zuerst, dann Anbieter und Clients, dann der Rest
-  inhalt.innerHTML = serverKarten('downloads', {}, (k, i) => i === 0) + '<div class="dla" data-dla-panel><div class="lade"></div></div>' + serverKarten('downloads', {}, (k, i) => i > 0);
+  // Amberwave OS: SABnzbd/Prowlarr des Geräts ganz oben (bleibt beim Neuzeichnen der übrigen Karten stehen).
+  // Dann der Schalter „Usenet-Downloads verwenden“, Anbieter und Clients, der Rest.
+  const os = app.ich.app?.os;
+  const rest = serverKarten('downloads', {}, (k, i) => i === 0) + '<div class="dla" data-dla-panel><div class="lade"></div></div>' + serverKarten('downloads', {}, (k, i) => i > 0);
+  inhalt.innerHTML = (os ? '<div data-osdl-platz></div>' : '') + rest;
+  if (os) {
+    const box = osdlBox || Object.assign(document.createElement('div'), { className: 'osdl-box' });
+    inhalt.querySelector('[data-osdl-platz]').replaceWith(box);
+    // Gerät hat sich gerade auf SABnzbd/Prowlarr eingestellt (oder sie sind aus) → Schalter und Anbieterliste neu
+    if (!osdlBox) osDownloadsPanel(app, box, signal, () => { if (!signal.aborted) downloadsZeichnen(app, inhalt, signal, box); });
+  }
   serverVerbinden(app, inhalt);
   downloadAnbieterPanel(inhalt.querySelector('[data-dla-panel]'), signal);
 }

@@ -125,6 +125,7 @@ const EINSTELLUNGEN = [
     'usb_kopie_laeuft'      => ['env' => '',                      'standard' => '0',         'geheim' => false],
     'usb_kopie_erledigt'    => ['env' => '',                      'standard' => '',          'geheim' => false],
     'usb_kopie_danach'      => ['env' => '',                      'standard' => '',          'geheim' => false],
+    'os_downloads_verknuepft' => ['env' => '',                    'standard' => '',          'geheim' => false],   // Amberwave OS: Downloads des Geräts als Standard eingetragen (Marke der Schlüssel)
     'genre_familien_lauf'   => ['env' => '',                      'standard' => '',          'geheim' => false],   // Tag der letzten Genre-Familien-Berechnung (intern)
     'genre_familien_zeit'   => ['env' => '',                      'standard' => '0',         'geheim' => false],   // Zeitpunkt (Unix) der letzten Genre-Familien-Berechnung (intern)
     'zeitplan_papierkorb_lauf' => ['env' => '',                   'standard' => '',          'geheim' => false],

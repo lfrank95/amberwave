@@ -86,6 +86,10 @@ function api_admin_os_geraet_aktion(array $admin, string $aktion): array
     if ($aktion === 'usb-uebernehmen') {
         return os_usb_uebernehmen($admin, (string) api_wert('uuid'), (string) api_wert('art'));
     }
+    if (str_starts_with($aktion, 'downloads-')) {
+        require_once __DIR__ . '/os_downloads.php';
+        return osdl_aktion($admin, $aktion);
+    }
     if ($aktion === 'usb-abbrechen') {
         return os_geraet_anfrage('POST', '/usb/abbrechen', []);
     }

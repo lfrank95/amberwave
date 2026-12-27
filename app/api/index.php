@@ -1004,6 +1004,16 @@ $routen = [
         api_user(true);
         return api_admin_os_geraet();
     }],
+    ['GET', '/admin/geraet/downloads', function () {
+        api_user(true);
+        require_once __DIR__ . '/../includes/os_downloads.php';
+        return osdl_stand();
+    }],
+    ['GET', '/admin/geraet/downloads/vorlagen', function () {
+        api_user(true);
+        require_once __DIR__ . '/../includes/os_downloads.php';
+        return osdl_vorlagen();
+    }],
     ['GET', '/admin/geraet/usb', function () {
         api_user(true);
         return os_usb_stand();

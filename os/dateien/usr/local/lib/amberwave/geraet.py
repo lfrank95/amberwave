@@ -538,11 +538,13 @@ def protokoll():
              ('Dienste', lesen(['systemctl', '--no-pager', '--failed'])),
              ('Container', lesen(['docker', 'ps', '-a', '--format', '{{.Names}}  {{.Image}}  {{.Status}}'])),
              ('Amberwave (letzte 400 Zeilen)', lesen(['docker', 'logs', '--tail', '400', 'amberwave'], 20)),
+             *[(f'{n} (letzte 80 Zeilen)', lesen(['docker', 'logs', '--tail', '80', c], 20)) for n, c in (('SABnzbd', 'aw-sabnzbd'), ('Prowlarr', 'aw-prowlarr'))
+               if einstellungen().get('AW_DOWNLOADS') == '1'],
              ('System (letzte 600 Zeilen seit dem Start)', lesen(['journalctl', '-b', '--no-pager', '-n', '600', '-o', 'short-iso'], 20)),
              ('Platten', lesen(['lsblk', '-o', 'NAME,SIZE,TYPE,FSTYPE,LABEL,PARTLABEL,MOUNTPOINT'])),
              ('Netz', lesen(['ip', 'addr']) + lesen(['ip', 'route']))]
     text = ''.join(f'===== {t} =====\n{x.rstrip()}\n\n' for t, x in teile)
-    return re.sub(r'(password=)\S+', r'\1***', text)
+    return re.sub(r'(?i)((?:password|apikey|api_key)=)[^\s&]+', r'\1***', text)
 
 
 def beim_start():
@@ -760,8 +762,214 @@ def usb_abbrechen(_w):
     return {'ok': True}
 
 
+# ---------- Downloads: SABnzbd und Prowlarr auf dem Gerät ----------
+# Wer keinen eigenen Server mit SABnzbd/Prowlarr hat, schaltet sie hier zu. Beide laufen als eigene Container (Images von
+# linuxserver.io, beim Einschalten aus dem Internet geladen), nur am Gerät selbst erreichbar (127.0.0.1) – nicht im
+# Heimnetz. Vorkonfiguriert: API-Schlüssel, Ordner, Kategorie „music“, Benutzer 99:100 wie Amberwave. Amberwave verbindet
+# sich selbst damit; einzutragen sind nur noch Usenet-Zugang und Indexer (in Amberwave).
+DL = {
+    'sabnzbd': {'name': 'aw-sabnzbd', 'bild': 'lscr.io/linuxserver/sabnzbd:latest', 'port': 8090, 'innen': 8080},
+    'prowlarr': {'name': 'aw-prowlarr', 'bild': 'lscr.io/linuxserver/prowlarr:latest', 'port': 9696, 'innen': 9696},
+}
+DL_ORT = P('/daten/appdata')
+DL_ORDNER = P('/daten/appdata/downloads')     # in Amberwave: /appdata/downloads
+dl_lauf = {'stand': 'aus', 'prozent': 0, 'fehler': ''}
+dl_sperre = threading.Lock()
+
+
+def _dl_schluessel_aus(pfad, muster):
+    m = re.search(muster, datei(pfad))
+    return m.group(1) if m else ''
+
+
+def _dl_konfig():
+    """Ordner und Grundkonfiguration anlegen (nur, was fehlt) → {'sab': Schlüssel, 'prowlarr': Schlüssel}"""
+    for d in ('sabnzbd', 'prowlarr'):
+        os.makedirs(f'{DL_ORT}/{d}', exist_ok=True)
+    for d in ('', '/unfertig', '/fertig', '/fertig/musik'):
+        os.makedirs(DL_ORDNER + d, exist_ok=True)
+        try:
+            os.chown(DL_ORDNER + d, 99, 100)
+            os.chmod(DL_ORDNER + d, 0o775)
+        except OSError:
+            pass
+    ini = f'{DL_ORT}/sabnzbd/sabnzbd.ini'
+    if not os.path.exists(ini):
+        k, n = secrets.token_hex(16), secrets.token_hex(16)
+        with open(ini, 'w') as f:
+            f.write(f"""[misc]
+api_key = {k}
+nzb_key = {n}
+download_dir = /downloads/unfertig
+complete_dir = /downloads/fertig
+permissions = 775
+check_new_rel = 0
+auto_browser = 0
+enable_https = 0
+[servers]
+[categories]
+[[*]]
+name = *
+order = 0
+pp = 3
+script = None
+dir = ""
+newzbin = ""
+priority = 0
+[[music]]
+name = music
+order = 1
+pp = 3
+script = Default
+dir = musik
+newzbin = ""
+priority = -100
+""")
+        os.chmod(ini, 0o600)
+    xml = f'{DL_ORT}/prowlarr/config.xml'
+    if not os.path.exists(xml):
+        with open(xml, 'w') as f:
+            f.write(f"""<Config>
+  <BindAddress>*</BindAddress>
+  <Port>9696</Port>
+  <SslPort>6969</SslPort>
+  <EnableSsl>False</EnableSsl>
+  <LaunchBrowser>False</LaunchBrowser>
+  <ApiKey>{secrets.token_hex(16)}</ApiKey>
+  <AuthenticationMethod>External</AuthenticationMethod>
+  <AuthenticationRequired>DisabledForLocalAddresses</AuthenticationRequired>
+  <Branch>master</Branch>
+  <LogLevel>info</LogLevel>
+  <UrlBase></UrlBase>
+  <InstanceName>Prowlarr</InstanceName>
+  <UpdateMechanism>Docker</UpdateMechanism>
+  <AnalyticsEnabled>False</AnalyticsEnabled>
+</Config>
+""")
+        os.chmod(xml, 0o600)
+    return {'sab': _dl_schluessel_aus(ini, r'(?m)^api_key\s*=\s*(\w+)'), 'prowlarr': _dl_schluessel_aus(xml, r'<ApiKey>(\w+)</ApiKey>')}
+
+
+def _dl_container_da(art):
+    return gelingt(['docker', 'inspect', DL[art]['name']])
+
+
+def _dl_container_anlegen(art):
+    c = DL[art]
+    tz = einstellungen().get('AW_ZEITZONE') or 'Europe/Berlin'
+    vol = ['-v', f'{DL_ORT}/{art}:/config'] + (['-v', f'{DL_ORDNER}:/downloads'] if art == 'sabnzbd' else [])
+    # eigenes Docker-Netz (kein Host-Netz): nur der Port auf 127.0.0.1 ist veröffentlicht, im Heimnetz nicht zu sehen
+    r = tun(['docker', 'run', '-d', '--name', c['name'], '--restart', 'unless-stopped', '-p', f"127.0.0.1:{c['port']}:{c['innen']}",
+             '-e', 'PUID=99', '-e', 'PGID=100', '-e', 'UMASK=002', '-e', f'TZ={tz}', *vol, c['bild']], timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError(f"{art}: {(r.stderr or '').strip()[-300:]}")
+
+
+def _dl_laden(bild, anteil, basis):
+    """docker pull mit Fortschritt (anteil: Anteil am Gesamtbalken, basis: Start in %)"""
+    if TROCKEN:
+        tun(['docker', 'pull', bild])
+        return True
+    p = subprocess.Popen(['docker', 'pull', bild], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    gesamt = fertig = 0
+    for z in p.stdout:
+        if 'Pulling fs layer' in z:
+            gesamt += 1
+        elif 'Pull complete' in z or 'Already exists' in z:
+            fertig += 1
+        if gesamt:
+            dl_lauf['prozent'] = int(basis + anteil * min(1, fertig / gesamt))
+    return p.wait() == 0
+
+
+def _dl_einschalten():
+    try:
+        _dl_konfig()
+        for i, art in enumerate(('sabnzbd', 'prowlarr')):
+            if not _dl_container_da(art):
+                dl_lauf.update(stand='laedt')
+                if not _dl_laden(DL[art]['bild'], 45, i * 45):
+                    raise RuntimeError('laden')
+        dl_lauf.update(stand='startet', prozent=92)
+        for art in ('sabnzbd', 'prowlarr'):
+            if _dl_container_da(art):
+                tun(['docker', 'start', DL[art]['name']], timeout=60)
+            else:
+                _dl_container_anlegen(art)
+        einstellungen_schreiben({'AW_DOWNLOADS': '1'})
+        ende = time.time() + 180
+        while time.time() < ende and not all(_dl_antwortet(a) for a in DL):
+            time.sleep(2)
+        dl_lauf.update(stand='laeuft' if all(_dl_antwortet(a) for a in DL) else 'fehler', prozent=100,
+                       fehler='' if all(_dl_antwortet(a) for a in DL) else 'antwortet_nicht')
+    except Exception as x:
+        dl_lauf.update(stand='fehler', fehler=str(x)[:300])
+
+
+def _dl_antwortet(art):
+    if TROCKEN:
+        return True
+    url = {'sabnzbd': f"http://127.0.0.1:{DL['sabnzbd']['port']}/api?mode=version&output=json",
+           'prowlarr': f"http://127.0.0.1:{DL['prowlarr']['port']}/ping"}[art]
+    try:
+        import urllib.request
+        with urllib.request.urlopen(url, timeout=3) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def downloads_stand():
+    an = einstellungen().get('AW_DOWNLOADS') == '1'
+    aus = {'an': an, **{k: v for k, v in dl_lauf.items()}}
+    if dl_lauf['stand'] in ('laedt', 'startet'):
+        return aus
+    if an:
+        dienste = {a: _dl_antwortet(a) for a in DL}
+        aus['stand'] = 'laeuft' if all(dienste.values()) else 'startet' if any(_dl_container_da(a) for a in DL) else 'fehler'
+        aus['dienste'] = dienste
+        aus['schluessel'] = _dl_konfig()
+        aus['adressen'] = {a: f"http://127.0.0.1:{DL[a]['port']}" for a in DL}
+        aus['ordner'] = 'fertig/musik'
+    else:
+        aus['stand'] = 'aus' if dl_lauf['stand'] != 'fehler' else 'fehler'
+    return aus
+
+
+def downloads_an(_w):
+    with dl_sperre:
+        if dl_lauf['stand'] in ('laedt', 'startet'):
+            return {'ok': True}
+        dl_lauf.update(stand='laedt', prozent=0, fehler='')
+    threading.Thread(target=_dl_einschalten, daemon=True).start()
+    return {'ok': True}
+
+
+def downloads_aus(_w):
+    """Container weg, Einstellungen, Schlüssel und Downloads bleiben (Wieder-Einschalten ist gleich wieder eingerichtet)"""
+    for art in DL:
+        tun(['docker', 'rm', '-f', DL[art]['name']], timeout=90)
+    einstellungen_schreiben({'AW_DOWNLOADS': ''})
+    dl_lauf.update(stand='aus', prozent=0, fehler='')
+    return {'ok': True}
+
+
+def downloads_aktualisieren():
+    """Nach einem Amberwave-Update: neue Images holen, Container nur bei neuem Image neu anlegen"""
+    if einstellungen().get('AW_DOWNLOADS') != '1':
+        return
+    for art, c in DL.items():
+        if not _dl_container_da(art):
+            continue
+        alt = lesen(['docker', 'inspect', '-f', '{{.Image}}', c['name']]).strip()
+        if gelingt(['docker', 'pull', c['bild']]) and lesen(['docker', 'image', 'inspect', '-f', '{{.Id}}', c['bild']]).strip() not in ('', alt):
+            tun(['docker', 'rm', '-f', c['name']], timeout=90)
+            _dl_container_anlegen(art)
+
+
 AKTIONEN = {'/wlan': wlan_setzen, '/wlan/suchen': wlan_suchen, '/wlan/vergessen': wlan_vergessen, '/name': name_setzen, '/netz': netz_setzen, '/netz/bestaetigen': netz_bestaetigen, '/musik': musik_setzen,
             '/kanal': kanal_setzen, '/sicherheitsupdates': sicherheitsupdates_setzen, '/ssh': ssh_setzen, '/strom': strom,
+            '/downloads/an': downloads_an, '/downloads/aus': downloads_aus,
             '/usb/uebernehmen': usb_uebernehmen, '/usb/abbrechen': usb_abbrechen,
             '/musik/pruefen': lambda w: nas_pruefen((w.get('pfad') or '').replace('\\', '/'), w.get('benutzer', ''), w.get('passwort') or nas_passwort())}
 
@@ -794,6 +1002,8 @@ class Anfrage(BaseHTTPRequestHandler):
                 return self.senden(200, info())
             if p == '/protokoll':
                 return self.senden(200, protokoll(), 'text/plain')
+            if p == '/downloads':
+                return self.senden(200, downloads_stand())
             if p == '/usb':
                 return self.senden(200, usb_liste())
         except Exception as x:
@@ -819,6 +1029,9 @@ class Anfrage(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    if '--downloads-aktualisieren' in sys.argv:
+        downloads_aktualisieren()
+        sys.exit(0)
     if '--netz' in sys.argv:
         e = einstellungen()
         # Neustart, bevor jemand die neue feste Adresse bestätigt hat → sicherheitshalber wieder automatisch
